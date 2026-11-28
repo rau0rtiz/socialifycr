@@ -6206,6 +6206,7 @@ export type Database = {
           is_draft: boolean
           notes: string | null
           platform: string | null
+          production_notes: string | null
           recorded_at: string | null
           scene_label: string | null
           script: string | null
@@ -6232,6 +6233,7 @@ export type Database = {
           is_draft?: boolean
           notes?: string | null
           platform?: string | null
+          production_notes?: string | null
           recorded_at?: string | null
           scene_label?: string | null
           script?: string | null
@@ -6258,6 +6260,7 @@ export type Database = {
           is_draft?: boolean
           notes?: string | null
           platform?: string | null
+          production_notes?: string | null
           recorded_at?: string | null
           scene_label?: string | null
           script?: string | null

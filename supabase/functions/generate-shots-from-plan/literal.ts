@@ -6,7 +6,7 @@ const labels = {
   hook: /^(?:hook|gancho)\s*[:：]\s*/i,
   script: /^(?:guion|guión|script|libreto)(?:\s+completo)?\s*[:：]\s*/i,
   cta: /^(?:cta|llamado a la acción|cierre)\s*[:：]\s*/i,
-  tech_notes: /^(?:notas técnicas|indicaciones técnicas|tech_notes)\s*[:：]\s*/i,
+  tech_notes: /^(?:notas de edición|indicaciones técnicas|tech_notes)\s*[:：]\s*/i,
   duration_estimate: /^(?:duración|duracion|duration_estimate)\s*[:：]\s*/i,
 };
 

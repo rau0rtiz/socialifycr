@@ -97,7 +97,7 @@ export function TechnicalNoteRecorder({ shotId, sheetId, onTranscript }: {
       callback.current(data.text);
       setAudio(null);
       setState('idle');
-      toast.success('Transcripción agregada a las notas técnicas.');
+      toast.success('Transcripción agregada a las notas de edición.');
     } catch (error) {
       if (mounted.current) {
         setState('ready');

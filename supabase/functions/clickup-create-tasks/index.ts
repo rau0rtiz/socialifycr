@@ -51,7 +51,8 @@ function buildDescription(shot: any, sheet: any, references: any[] = []): string
   if (shot.hook) lines.push(`**⚡ Hook:** ${shot.hook}`, '');
   if (shot.script) lines.push('**📝 Guion / Copy:**', shot.script, '');
   if (shot.cta) lines.push(`**🎯 CTA:** ${shot.cta}`);
-  if (shot.tech_notes) lines.push('', '**🎥 Notas técnicas:**', shot.tech_notes);
+  if (shot.tech_notes) lines.push('', '**🎥 Notas de edición:**', shot.tech_notes);
+  if (shot.production_notes) lines.push('', '**🎬 Notas de producción:**', shot.production_notes);
   if (references.length) {
     lines.push('', '**🔗 Referencias:**');
     for (const r of references) {

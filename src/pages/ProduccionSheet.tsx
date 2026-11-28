@@ -850,8 +850,14 @@ export default function ProduccionSheet() {
                             {s.cta && <div className="text-sm text-noeval-muted mt-1"><strong className="text-noeval-ink">CTA:</strong> {s.cta}</div>}
                             {s.tech_notes && (
                               <div className="mt-2 pt-2 border-t border-noeval-line/60">
-                                <div className="text-[9px] tracking-[0.3em] uppercase text-noeval-muted mb-0.5">🎥 Notas técnicas</div>
+                                <div className="text-[9px] tracking-[0.3em] uppercase text-noeval-muted mb-0.5">🎥 Notas de edición</div>
                                 <div className="text-sm text-noeval-ink whitespace-pre-wrap">{s.tech_notes}</div>
+                              </div>
+                            )}
+                            {s.production_notes && (
+                              <div className="mt-2 pt-2 border-t border-noeval-line/60">
+                                <div className="text-[9px] tracking-[0.3em] uppercase text-noeval-muted mb-0.5">🎬 Notas de producción</div>
+                                <div className="text-sm text-noeval-ink whitespace-pre-wrap">{s.production_notes}</div>
                               </div>
                             )}
                             {s.file_names && (

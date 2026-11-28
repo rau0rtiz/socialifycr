@@ -62,7 +62,7 @@ function buildHtml({ sheet, clientName, shots, includeTechNotes, recipientName }
           ${s.cta ? `<div style="font-size:14px;color:#444;margin-top:4px;"><strong style="color:#1a1a1a;">CTA:</strong> ${esc(s.cta)}</div>` : ''}
           ${includeTechNotes && s.tech_notes ? `
             <div style="margin-top:12px;padding-top:10px;border-top:1px dashed #d4c5a9;">
-              <div style="font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:#8b7355;margin-bottom:4px;">🎥 Notas técnicas</div>
+              <div style="font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:#8b7355;margin-bottom:4px;">🎥 Notas de edición</div>
               <div style="font-size:13px;color:#1a1a1a;white-space:pre-wrap;">${esc(s.tech_notes)}</div>
             </div>` : ''}
         </td>

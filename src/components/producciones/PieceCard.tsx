@@ -96,6 +96,7 @@ export function PieceCard({
     hook: shot.hook || '',
     cta: shot.cta || '',
     tech_notes: shot.tech_notes || '',
+    production_notes: shot.production_notes || '',
     file_names: shot.file_names || '',
   });
 
@@ -107,9 +108,10 @@ export function PieceCard({
       hook: shot.hook || '',
       cta: shot.cta || '',
       tech_notes: shot.tech_notes || '',
+      production_notes: shot.production_notes || '',
       file_names: shot.file_names || '',
     });
-  }, [shot.id, shot.concept, shot.description, shot.script, shot.hook, shot.cta, shot.tech_notes, shot.file_names]);
+  }, [shot.id, shot.concept, shot.description, shot.script, shot.hook, shot.cta, shot.tech_notes, shot.production_notes, shot.file_names]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -123,6 +125,7 @@ export function PieceCard({
       if (local.hook !== (shot.hook || '')) patch.hook = local.hook;
       if (local.cta !== (shot.cta || '')) patch.cta = local.cta;
       if (local.tech_notes !== (shot.tech_notes || '')) patch.tech_notes = local.tech_notes;
+      if (local.production_notes !== (shot.production_notes || '')) patch.production_notes = local.production_notes;
       if (local.file_names !== (shot.file_names || '')) patch.file_names = local.file_names;
       if (Object.keys(patch).length) onChange(patch);
     }, 800);
@@ -247,8 +250,15 @@ export function PieceCard({
 
         {shot.done && local.tech_notes && (
           <div className="mt-3 pt-3 border-t border-noeval-line/40">
-            <div className="text-[9px] tracking-[0.3em] uppercase text-noeval-muted mb-1">🎥 Notas técnicas</div>
+            <div className="text-[9px] tracking-[0.3em] uppercase text-noeval-muted mb-1">🎥 Notas de edición</div>
             <div className="text-sm text-noeval-ink whitespace-pre-wrap font-serif leading-snug">{local.tech_notes}</div>
+          </div>
+        )}
+
+        {shot.done && local.production_notes && (
+          <div className="mt-3 pt-3 border-t border-noeval-line/40">
+            <div className="text-[9px] tracking-[0.3em] uppercase text-noeval-muted mb-1">🎬 Notas de producción</div>
+            <div className="text-sm text-noeval-ink whitespace-pre-wrap font-serif leading-snug">{local.production_notes}</div>
           </div>
         )}
 
@@ -466,7 +476,7 @@ export function PieceCard({
         <Label className="text-[10px] tracking-[0.3em] uppercase text-noeval-muted mb-1.5 block">Descripción del video</Label>
         <Textarea aria-label="Descripción del video" value={local.description} onChange={e => setLocal({ ...local, description: e.target.value })} rows={2} placeholder="Qué se ve y qué sucede en la pieza…" className="bg-noeval-cream border-noeval-line text-sm rounded-xl" />
       </div>
-      {/* Hook, CTA, Notas técnicas */}
+      {/* Hook, CTA, Notas de edición */}
       <div className="space-y-3 mb-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="bg-noeval-cream/50 rounded-xl p-3 border border-noeval-line/60">
@@ -489,11 +499,11 @@ export function PieceCard({
           </div>
         </div>
         <div className="bg-noeval-cream/50 rounded-xl p-3 border border-noeval-line/60">
-          <Label className="text-[10px] tracking-[0.3em] uppercase text-noeval-muted mb-1.5 block">🎥 Notas técnicas</Label>
+          <Label className="text-[10px] tracking-[0.3em] uppercase text-noeval-muted mb-1.5 block">🎥 Notas de edición</Label>
           <Textarea
             value={local.tech_notes}
             onChange={(e) => setLocal({ ...local, tech_notes: e.target.value })}
-            placeholder="Cámara, ángulos, wardrobe, props, locación específica…"
+            placeholder="Cortes, ritmo, música, textos, zoom, limpieza de audio…"
             rows={2}
             className="bg-transparent border-0 text-sm resize-none px-0 focus-visible:ring-0"
           />
@@ -503,6 +513,17 @@ export function PieceCard({
             onTranscript={(text) => setLocal(current => ({
               ...current, tech_notes: appendTechnicalTranscript(current.tech_notes, text),
             }))}
+          />
+        </div>
+        <div className="bg-noeval-cream/50 rounded-xl p-3 border border-noeval-line/60">
+          <Label className="text-[10px] tracking-[0.3em] uppercase text-noeval-muted mb-1.5 block">🎬 Notas de producción</Label>
+          <Textarea
+            aria-label="Notas de producción"
+            value={local.production_notes}
+            onChange={(e) => setLocal({ ...local, production_notes: e.target.value })}
+            placeholder="Cámara, ángulos, wardrobe, props, locación específica…"
+            rows={2}
+            className="bg-transparent border-0 text-sm resize-none px-0 focus-visible:ring-0"
           />
         </div>
         <div className="bg-noeval-cream/50 rounded-xl p-3 border border-noeval-line/60">
