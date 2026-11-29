@@ -926,3 +926,17 @@ html.agency-theme .agency-neon,
 @keyframes ari-pulse { 0%,100% { box-shadow: var(--ari-glint), 0 0 0 4px hsl(var(--ari-accent) / .25); } 50% { box-shadow: var(--ari-glint), 0 0 0 12px hsl(var(--ari-accent) / .08); } }
 @media (max-height: 500px) { .ari-footer .ari-orb { width: 44px; height: 44px; } .ari-footer { padding-top: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); } .ari-footer > div { gap: 6px; } }
 @media (prefers-reduced-motion: reduce) { .ari-overlay, .ari-orb-live { animation: none; } .ari-assistant button { transition: none; } }
+
+/* Conversiones Meta · cards de vidrio con tokens del tema (también fuera del shell) */
+.capi-card {
+  background: hsl(var(--card) / .62);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  backdrop-filter: blur(20px) saturate(170%);
+  border: 1px solid hsl(var(--border) / .7);
+  border-radius: 1.25rem;
+  box-shadow: inset 0 1px 0 hsl(var(--background) / .6), 0 18px 44px -26px hsl(var(--primary) / .35);
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+.capi-card-hover:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 hsl(var(--background) / .6), 0 22px 50px -22px hsl(var(--primary) / .5); }
+.capi-pulse { box-shadow: 0 0 0 0 hsl(var(--primary) / .6); animation: capi-pulse 2s infinite; }
+@keyframes capi-pulse { 70% { box-shadow: 0 0 0 8px hsl(var(--primary) / 0); } 100% { box-shadow: 0 0 0 0 hsl(var(--primary) / 0); } }

@@ -1,0 +1,115 @@
+// Acciones de agencia para Conversiones Meta: conectar Calendly del cliente, tokens, pruebas, reintentos y ventas.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { z } from 'npm:zod@3';
+import { saleEventId } from '../_shared/capi-core.ts';
+import { dispatchEvent } from '../_shared/meta-capi.ts';
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+
+const CAL = 'https://api.calendly.com';
+const Body = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('connect_calendly'), flow_id: z.string().uuid(), token: z.string().min(20).max(4000) }),
+  z.object({ action: z.literal('event_types'), flow_id: z.string().uuid() }),
+  z.object({ action: z.literal('set_meta_token'), flow_id: z.string().uuid(), token: z.string().max(4000) }),
+  z.object({ action: z.literal('send_test'), flow_id: z.string().uuid() }),
+  z.object({ action: z.literal('retry'), event_id: z.string().uuid() }),
+  z.object({ action: z.literal('mark_sold'), event_id: z.string().uuid(), value: z.number().min(0).max(10_000_000) }),
+]);
+
+const cal = async (token: string, path: string, init?: RequestInit) => {
+  const res = await fetch(path.startsWith('http') ? path : `${CAL}${path}`, {
+    ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+  });
+  const text = await res.text(); let data: any = null; try { data = JSON.parse(text); } catch { data = text; }
+  return { ok: res.ok, status: res.status, data };
+};
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  const url = Deno.env.get('SUPABASE_URL')!;
+  const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  try {
+    const jwt = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+    const { data: u } = await admin.auth.getUser(jwt);
+    if (!u?.user) return json({ error: 'Sesión inválida' }, 401);
+    const { data: member } = await admin.rpc('is_agency_member', { _user_id: u.user.id });
+    if (!member) return json({ error: 'Sin permiso' }, 403);
+
+    const parsed = Body.safeParse(await req.json());
+    if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
+    const b = parsed.data;
+
+    if (b.action === 'connect_calendly') {
+      const me = await cal(b.token, '/users/me');
+      if (!me.ok) return json({ error: 'Calendly no aceptó ese token', details: me.data }, 400);
+      const userUri = me.data?.resource?.uri; const orgUri = me.data?.resource?.current_organization;
+      const hookUrl = `${url}/functions/v1/capi-calendly-webhook?flow=${b.flow_id}`;
+      const list = await cal(b.token, `/webhook_subscriptions?organization=${encodeURIComponent(orgUri)}&user=${encodeURIComponent(userUri)}&scope=user`);
+      for (const s of (list.data?.collection ?? [])) if (s?.callback_url === hookUrl && s?.uri) await cal(b.token, s.uri, { method: 'DELETE' });
+      const signingKey = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
+      const created = await cal(b.token, '/webhook_subscriptions', {
+        method: 'POST',
+        body: JSON.stringify({ url: hookUrl, events: ['invitee.created', 'invitee.canceled'], organization: orgUri, user: userUri, scope: 'user', signing_key: signingKey }),
+      });
+      if (!created.ok) {
+        const msg = created.status === 403 ? 'La cuenta de Calendly necesita un plan pago (Standard o superior) para avisos automáticos.' : 'Calendly rechazó la conexión';
+        return json({ error: msg, status: created.status, details: created.data }, 400);
+      }
+      await admin.from('capi_secrets').upsert({ flow_id: b.flow_id, calendly_token: b.token, calendly_signing_key: signingKey, calendly_subscription_uri: created.data?.resource?.uri ?? null, updated_at: new Date().toISOString() });
+      await admin.from('capi_flows').update({ calendly_connected: true, calendly_account_name: me.data?.resource?.name ?? me.data?.resource?.email ?? null }).eq('id', b.flow_id);
+      return json({ ok: true, account: me.data?.resource?.name ?? null });
+    }
+
+    if (b.action === 'event_types') {
+      const { data: sec } = await admin.from('capi_secrets').select('calendly_token').eq('flow_id', b.flow_id).maybeSingle();
+      if (!sec?.calendly_token) return json({ connected: false, items: [] });
+      const me = await cal(sec.calendly_token, '/users/me');
+      if (!me.ok) return json({ connected: false, items: [], error: 'Token de Calendly vencido o revocado' });
+      const r = await cal(sec.calendly_token, `/event_types?user=${encodeURIComponent(me.data.resource.uri)}&count=100`);
+      const items = (r.data?.collection ?? []).map((e: any) => ({ uri: e.uri, name: e.name, active: e.active, duration: e.duration }));
+      return json({ connected: true, items });
+    }
+
+    if (b.action === 'set_meta_token') {
+      const tok = b.token.trim();
+      await admin.from('capi_secrets').upsert({ flow_id: b.flow_id, meta_token: tok || null, updated_at: new Date().toISOString() });
+      await admin.from('capi_flows').update({ meta_token_custom: !!tok }).eq('id', b.flow_id);
+      return json({ ok: true });
+    }
+
+    if (b.action === 'send_test') {
+      const { data: flow } = await admin.from('capi_flows').select('*').eq('id', b.flow_id).single();
+      if (!flow.test_event_code) return json({ error: 'Poné el código de prueba de Meta primero' }, 400);
+      const { data: row, error } = await admin.from('capi_events').insert({
+        flow_id: flow.id, client_id: flow.client_id, kind: 'booking', event_id: `test:${crypto.randomUUID()}`,
+        event_name: flow.booking_event, value: flow.booking_value, currency: flow.currency, test: true,
+        invitee_name: 'Prueba Socialify', invitee_email: 'prueba@socialifycr.com', invitee_phone: '88888888', event_type_name: 'Evento de prueba',
+      }).select('id').single();
+      if (error) return json({ error: error.message }, 500);
+      return json(await dispatchEvent(admin, row.id));
+    }
+
+    if (b.action === 'retry') return json(await dispatchEvent(admin, b.event_id));
+
+    if (b.action === 'mark_sold') {
+      const { data: bk } = await admin.from('capi_events').select('*').eq('id', b.event_id).single();
+      if (!bk || bk.kind !== 'booking' || !bk.source_uri) return json({ error: 'Solo se marcan agendas reales' }, 400);
+      const { data: flow } = await admin.from('capi_flows').select('*').eq('id', bk.flow_id).single();
+      const { data: row, error } = await admin.from('capi_events').insert({
+        flow_id: bk.flow_id, client_id: bk.client_id, kind: 'sale', event_id: saleEventId(bk.source_uri),
+        event_name: flow.sale_event, value: b.value, currency: flow.currency, test: flow.test_mode,
+        invitee_name: bk.invitee_name, invitee_email: bk.invitee_email, invitee_phone: bk.invitee_phone,
+        event_type_name: bk.event_type_name, scheduled_at: bk.scheduled_at, source_uri: bk.source_uri,
+      }).select('id').single();
+      if (error) return json({ error: error.code === '23505' ? 'Esta agenda ya se marcó vendida' : error.message }, 400);
+      await admin.from('capi_events').update({ sold: true }).eq('id', bk.id);
+      return json(await dispatchEvent(admin, row.id));
+    }
+    return json({ error: 'Acción desconocida' }, 400);
+  } catch (err) {
+    console.error('capi-admin fatal', err);
+    return json({ error: String(err) }, 500);
+  }
+});

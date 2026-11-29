@@ -78,3 +78,9 @@ verify_jwt = false
 
 [functions.resolve-reference-urls]
 verify_jwt = false
+
+[functions.capi-admin]
+verify_jwt = false
+
+[functions.capi-calendly-webhook]
+verify_jwt = false

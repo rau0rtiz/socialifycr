@@ -1437,6 +1437,211 @@ export type Database = {
           },
         ]
       }
+      capi_events: {
+        Row: {
+          canceled: boolean
+          client_id: string
+          created_at: string
+          currency: string
+          error: string | null
+          event_id: string
+          event_name: string
+          event_type_name: string | null
+          flow_id: string
+          id: string
+          invitee_email: string | null
+          invitee_name: string | null
+          invitee_phone: string | null
+          kind: string
+          meta_response: Json | null
+          scheduled_at: string | null
+          sent_at: string | null
+          sold: boolean
+          source_uri: string | null
+          status: string
+          test: boolean
+          value: number
+        }
+        Insert: {
+          canceled?: boolean
+          client_id: string
+          created_at?: string
+          currency?: string
+          error?: string | null
+          event_id: string
+          event_name: string
+          event_type_name?: string | null
+          flow_id: string
+          id?: string
+          invitee_email?: string | null
+          invitee_name?: string | null
+          invitee_phone?: string | null
+          kind?: string
+          meta_response?: Json | null
+          scheduled_at?: string | null
+          sent_at?: string | null
+          sold?: boolean
+          source_uri?: string | null
+          status?: string
+          test?: boolean
+          value?: number
+        }
+        Update: {
+          canceled?: boolean
+          client_id?: string
+          created_at?: string
+          currency?: string
+          error?: string | null
+          event_id?: string
+          event_name?: string
+          event_type_name?: string | null
+          flow_id?: string
+          id?: string
+          invitee_email?: string | null
+          invitee_name?: string | null
+          invitee_phone?: string | null
+          kind?: string
+          meta_response?: Json | null
+          scheduled_at?: string | null
+          sent_at?: string | null
+          sold?: boolean
+          source_uri?: string | null
+          status?: string
+          test?: boolean
+          value?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "capi_events_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "capi_events_flow_id_fkey"
+            columns: ["flow_id"]
+            isOneToOne: false
+            referencedRelation: "capi_flows"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      capi_flows: {
+        Row: {
+          active: boolean
+          booking_event: string
+          booking_value: number
+          calendly_account_name: string | null
+          calendly_connected: boolean
+          calendly_event_types: string[]
+          client_id: string
+          close_rate: number
+          created_at: string
+          currency: string
+          default_sale_value: number
+          id: string
+          meta_token_custom: boolean
+          name: string
+          pixel_id: string | null
+          sale_event: string
+          source: string
+          test_event_code: string | null
+          test_mode: boolean
+          ticket_value: number
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          booking_event?: string
+          booking_value?: number
+          calendly_account_name?: string | null
+          calendly_connected?: boolean
+          calendly_event_types?: string[]
+          client_id: string
+          close_rate?: number
+          created_at?: string
+          currency?: string
+          default_sale_value?: number
+          id?: string
+          meta_token_custom?: boolean
+          name?: string
+          pixel_id?: string | null
+          sale_event?: string
+          source?: string
+          test_event_code?: string | null
+          test_mode?: boolean
+          ticket_value?: number
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          booking_event?: string
+          booking_value?: number
+          calendly_account_name?: string | null
+          calendly_connected?: boolean
+          calendly_event_types?: string[]
+          client_id?: string
+          close_rate?: number
+          created_at?: string
+          currency?: string
+          default_sale_value?: number
+          id?: string
+          meta_token_custom?: boolean
+          name?: string
+          pixel_id?: string | null
+          sale_event?: string
+          source?: string
+          test_event_code?: string | null
+          test_mode?: boolean
+          ticket_value?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "capi_flows_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      capi_secrets: {
+        Row: {
+          calendly_signing_key: string | null
+          calendly_subscription_uri: string | null
+          calendly_token: string | null
+          flow_id: string
+          meta_token: string | null
+          updated_at: string
+        }
+        Insert: {
+          calendly_signing_key?: string | null
+          calendly_subscription_uri?: string | null
+          calendly_token?: string | null
+          flow_id: string
+          meta_token?: string | null
+          updated_at?: string
+        }
+        Update: {
+          calendly_signing_key?: string | null
+          calendly_subscription_uri?: string | null
+          calendly_token?: string | null
+          flow_id?: string
+          meta_token?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "capi_secrets_flow_id_fkey"
+            columns: ["flow_id"]
+            isOneToOne: true
+            referencedRelation: "capi_flows"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       channel_connections: {
         Row: {
           account_label: string | null
