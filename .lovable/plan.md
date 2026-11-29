@@ -1,16 +1,15 @@
 # Conversiones Meta (CAPI) — fase 1: agendas de Calendly de Karen Mathieu → Purchase
 
 ## Objetivo
-Medir en Meta los dos pasos reales de Karen Mathieu, desde su propio Calendly, sin WhatsApp ni otras plataformas por ahora:
+La campaña de Karen Mathieu optimiza por **volumen de agendas calificadas** desde su propio Calendly. Su formulario ya filtra y califica, y con un ticket de ~USD 3500 las ventas son muy pocas para optimizar. Sin WhatsApp ni otras plataformas por ahora.
 
 ```text
-Agenda en Calendly ──▶ evento de agenda (valor estimado)  ← la campaña optimiza con esto
-Venta cerrada      ──▶ Purchase real USD ~3500           ← resultado real, misma persona
+Agenda calificada en Calendly ──▶ Purchase (valor por agenda)   ← evento de optimización
+Venta cerrada (opcional)      ──▶ «Venta cerrada» USD ~3500     ← solo para reportes
 ```
 
-- **Paso 1, agenda:** se envía al instante. Por defecto como **Purchase** con un *valor estimado por agenda* editable (ej. ticket USD 3500 × % de cierre). Así la campaña de Purchase optimiza desde el primer día. Se puede cambiar a evento «Schedule» con un clic.
-- **Paso 2, venta:** en la actividad del flujo, cada agenda tiene el botón **«Marcar vendida»** (monto prellenado con USD 3500, editable). Se envía como un evento aparte (`Purchase` real, o «Venta cerrada» personalizado si el paso 1 ya usa Purchase), con los mismos datos de la persona, para que Meta lo ligue al mismo cliente.
-- Recomendación inicial: paso 1 = Purchase con valor estimado; paso 2 = evento personalizado «Venta cerrada» con el monto real. Esto evita contar doble Purchase y mantiene la optimización.
+- **Agenda:** se envía al instante como **Purchase**, con un *valor por agenda* editable (calculadora: ticket × % de cierre). Así la campaña de Purchase aprende con muchas señales.
+- **Venta (secundaria):** botón «Marcar vendida» en la actividad, monto prellenado de USD 3500. Se envía como evento personalizado «Venta cerrada» para no contar doble Purchase ni cambiar la optimización.
 
 ## Lo que ve el equipo (nueva sección «Conversiones» en el menú de agencia)
 
