@@ -15,6 +15,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('set_meta_token'), flow_id: z.string().uuid(), token: z.string().max(4000) }),
   z.object({ action: z.literal('send_test'), flow_id: z.string().uuid() }),
   z.object({ action: z.literal('retry'), event_id: z.string().uuid() }),
+  z.object({ action: z.literal('delete_flow'), flow_id: z.string().uuid() }),
   z.object({ action: z.literal('mark_sold'), event_id: z.string().uuid(), value: z.number().min(0).max(10_000_000) }),
 ]);
 
@@ -40,6 +41,16 @@ Deno.serve(async (req) => {
     const parsed = Body.safeParse(await req.json());
     if (!parsed.success) return json({ error: parsed.error.flatten().fieldErrors }, 400);
     const b = parsed.data;
+
+    if (b.action === 'delete_flow') {
+      const { data: sec } = await admin.from('capi_secrets').select('calendly_token, calendly_subscription_uri').eq('flow_id', b.flow_id).maybeSingle();
+      if (sec?.calendly_token && sec?.calendly_subscription_uri) {
+        try { await cal(sec.calendly_token, sec.calendly_subscription_uri, { method: 'DELETE' }); } catch { /* best effort */ }
+      }
+      const { error } = await admin.from('capi_flows').delete().eq('id', b.flow_id);
+      if (error) return json({ error: error.message }, 400);
+      return json({ ok: true });
+    }
 
     if (b.action === 'connect_calendly') {
       const me = await cal(b.token, '/users/me');

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, CalendarCheck, Loader2, Plus, RefreshCw, Target } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarCheck, Loader2, Plus, RefreshCw, Target, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
 import { supabase } from '@/integrations/supabase/client';
@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { FlowWizard } from '@/components/capi/FlowWizard';
 import { capiInvoke, type CapiEvent, type CapiFlow } from '@/components/capi/capi-api';
 
@@ -27,6 +28,7 @@ export default function Conversiones() {
   const [busy, setBusy] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState('');
+  const [deleting, setDeleting] = useState<CapiFlow | null>(null);
 
   const clients = useQuery({
     queryKey: ['capi-clients'], staleTime: 5 * 60_000,
@@ -87,8 +89,30 @@ export default function Conversiones() {
     catch (e: any) { toast.error(e.message); } finally { setBusy(null); qc.invalidateQueries({ queryKey: ['capi-events'] }); }
   };
 
+  const removeFlow = async () => {
+    if (!deleting) return;
+    setBusy('delete');
+    try { await capiInvoke({ action: 'delete_flow', flow_id: deleting.id }); toast.success('Flujo eliminado'); setDeleting(null); }
+    catch (e: any) { toast.error('No se pudo eliminar', { description: e.message }); }
+    finally { setBusy(null); qc.invalidateQueries({ queryKey: ['capi-flows'] }); qc.invalidateQueries({ queryKey: ['capi-clients'] }); qc.invalidateQueries({ queryKey: ['capi-events'] }); }
+  };
+
   return (
     <DashboardLayout>
+      <AlertDialog open={!!deleting} onOpenChange={(o) => !o && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>¿Eliminar este flujo?</AlertDialogTitle>
+            <AlertDialogDescription>Se desconecta su Calendly, deja de enviar eventos a Meta y se borra su historial de actividad. No se puede deshacer.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction disabled={busy === 'delete'} onClick={(e) => { e.preventDefault(); removeFlow(); }} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              {busy === 'delete' ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Eliminar'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <div className="space-y-6">
         <div className="flex flex-wrap items-center gap-3">
           {clientId && <Button variant="ghost" size="icon" aria-label="Volver a clientes" onClick={() => setParams({})}><ArrowLeft className="h-5 w-5" /></Button>}
@@ -147,7 +171,10 @@ export default function Conversiones() {
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-xs text-muted-foreground">{!f.calendly_connected ? 'Falta conectar Calendly' : !f.pixel_id ? 'Falta el píxel' : f.test_mode ? 'Modo prueba' : f.active ? 'En vivo' : 'Pausado'}</span>
-                        <Button size="sm" variant="outline" onClick={() => setEditing(f.id)}>Configurar</Button>
+                        <div className="flex gap-1">
+                          <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-destructive" aria-label="Eliminar flujo" onClick={() => setDeleting(f)}><Trash2 className="h-4 w-4" /></Button>
+                          <Button size="sm" variant="outline" onClick={() => setEditing(f.id)}>Configurar</Button>
+                        </div>
                       </div>
                     </div>
                   );
