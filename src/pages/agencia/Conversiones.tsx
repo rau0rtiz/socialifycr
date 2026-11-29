@@ -74,10 +74,14 @@ export default function Conversiones() {
   }, [events.data]);
 
   const newFlow = async () => {
-    const { data, error } = await supabase.from('capi_flows').insert({ client_id: clientId!, ticket_value: 0, default_sale_value: 0 }).select('id').single();
-    if (error) return toast.error('No se pudo crear', { description: error.message });
-    await qc.invalidateQueries({ queryKey: ['capi-flows'] }); qc.invalidateQueries({ queryKey: ['capi-clients'] });
-    setEditing(data.id);
+    setBusy('new');
+    try {
+      const r = await capiInvoke({ action: 'create_flow', client_id: clientId! });
+      if (r?.prefilled) toast.success('Flujo creado con la configuración del cliente', { description: r.calendly ? 'Calendly ya quedó conectado' : undefined });
+      await qc.invalidateQueries({ queryKey: ['capi-flows'] }); qc.invalidateQueries({ queryKey: ['capi-clients'] });
+      setEditing(r.flow_id);
+    } catch (e: any) { toast.error('No se pudo crear', { description: e.message }); }
+    finally { setBusy(null); }
   };
   const toggle = async (f: CapiFlow, active: boolean) => {
     const { error } = await supabase.from('capi_flows').update({ active }).eq('id', f.id);
@@ -103,7 +107,7 @@ export default function Conversiones() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>¿Eliminar este flujo?</AlertDialogTitle>
-            <AlertDialogDescription>Se desconecta su Calendly, deja de enviar eventos a Meta y se borra su historial de actividad. No se puede deshacer.</AlertDialogDescription>
+            <AlertDialogDescription>Se borra solo este flujo y su actividad. La configuración del cliente (píxel, Calendly, valores) se guarda para crear flujos nuevos más rápido.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>

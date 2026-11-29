@@ -1437,6 +1437,62 @@ export type Database = {
           },
         ]
       }
+      capi_client_setups: {
+        Row: {
+          booking_event: string | null
+          booking_value: number | null
+          calendly_token: string | null
+          client_id: string
+          close_rate: number | null
+          currency: string | null
+          default_sale_value: number | null
+          meta_token: string | null
+          pixel_id: string | null
+          sale_event: string | null
+          test_event_code: string | null
+          ticket_value: number | null
+          updated_at: string
+        }
+        Insert: {
+          booking_event?: string | null
+          booking_value?: number | null
+          calendly_token?: string | null
+          client_id: string
+          close_rate?: number | null
+          currency?: string | null
+          default_sale_value?: number | null
+          meta_token?: string | null
+          pixel_id?: string | null
+          sale_event?: string | null
+          test_event_code?: string | null
+          ticket_value?: number | null
+          updated_at?: string
+        }
+        Update: {
+          booking_event?: string | null
+          booking_value?: number | null
+          calendly_token?: string | null
+          client_id?: string
+          close_rate?: number | null
+          currency?: string | null
+          default_sale_value?: number | null
+          meta_token?: string | null
+          pixel_id?: string | null
+          sale_event?: string | null
+          test_event_code?: string | null
+          ticket_value?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "capi_client_setups_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: true
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       capi_events: {
         Row: {
           canceled: boolean

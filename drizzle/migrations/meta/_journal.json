@@ -120,6 +120,13 @@
       "when": 1795915315721,
       "tag": "0016_create_capi_flows",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795917758586,
+      "tag": "0017_capi_client_setups",
+      "breakpoints": true
     }
   ]
 }

@@ -16,6 +16,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('send_test'), flow_id: z.string().uuid() }),
   z.object({ action: z.literal('retry'), event_id: z.string().uuid() }),
   z.object({ action: z.literal('delete_flow'), flow_id: z.string().uuid() }),
+  z.object({ action: z.literal('create_flow'), client_id: z.string().uuid() }),
   z.object({ action: z.literal('mark_sold'), event_id: z.string().uuid(), value: z.number().min(0).max(10_000_000) }),
 ]);
 
@@ -26,6 +27,29 @@ const cal = async (token: string, path: string, init?: RequestInit) => {
   const text = await res.text(); let data: any = null; try { data = JSON.parse(text); } catch { data = text; }
   return { ok: res.ok, status: res.status, data };
 };
+
+const FIELDS = ['pixel_id', 'test_event_code', 'booking_event', 'ticket_value', 'close_rate', 'booking_value', 'sale_event', 'default_sale_value', 'currency'] as const;
+
+async function connectCalendly(admin: any, url: string, flowId: string, token: string): Promise<any> {
+  const me = await cal(token, '/users/me');
+  if (!me.ok) return { ok: false, error: 'Calendly no aceptó ese token', details: me.data };
+  const userUri = me.data?.resource?.uri; const orgUri = me.data?.resource?.current_organization;
+  const hookUrl = `${url}/functions/v1/capi-calendly-webhook?flow=${flowId}`;
+  const list = await cal(token, `/webhook_subscriptions?organization=${encodeURIComponent(orgUri)}&user=${encodeURIComponent(userUri)}&scope=user`);
+  for (const s of (list.data?.collection ?? [])) if (s?.callback_url === hookUrl && s?.uri) await cal(token, s.uri, { method: 'DELETE' });
+  const signingKey = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
+  const created = await cal(token, '/webhook_subscriptions', {
+    method: 'POST',
+    body: JSON.stringify({ url: hookUrl, events: ['invitee.created', 'invitee.canceled'], organization: orgUri, user: userUri, scope: 'user', signing_key: signingKey }),
+  });
+  if (!created.ok) {
+    const msg = created.status === 403 ? 'La cuenta de Calendly necesita un plan pago (Standard o superior) para avisos automáticos.' : 'Calendly rechazó la conexión';
+    return { ok: false, error: msg, status: created.status, details: created.data };
+  }
+  await admin.from('capi_secrets').upsert({ flow_id: flowId, calendly_token: token, calendly_signing_key: signingKey, calendly_subscription_uri: created.data?.resource?.uri ?? null, updated_at: new Date().toISOString() });
+  await admin.from('capi_flows').update({ calendly_connected: true, calendly_account_name: me.data?.resource?.name ?? me.data?.resource?.email ?? null }).eq('id', flowId);
+  return { ok: true, account: me.data?.resource?.name ?? null };
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
@@ -43,7 +67,15 @@ Deno.serve(async (req) => {
     const b = parsed.data;
 
     if (b.action === 'delete_flow') {
-      const { data: sec } = await admin.from('capi_secrets').select('calendly_token, calendly_subscription_uri').eq('flow_id', b.flow_id).maybeSingle();
+      const { data: sec } = await admin.from('capi_secrets').select('calendly_token, calendly_subscription_uri, meta_token').eq('flow_id', b.flow_id).maybeSingle();
+      const { data: fl } = await admin.from('capi_flows').select('*').eq('id', b.flow_id).maybeSingle();
+      if (!fl) return json({ error: 'Flujo no encontrado' }, 404);
+      const { data: prev } = await admin.from('capi_client_setups').select('*').eq('client_id', fl.client_id).maybeSingle();
+      const setup: Record<string, unknown> = { client_id: fl.client_id, updated_at: new Date().toISOString() };
+      for (const k of FIELDS) setup[k] = fl[k] ?? prev?.[k] ?? null;
+      setup.calendly_token = sec?.calendly_token ?? prev?.calendly_token ?? null;
+      setup.meta_token = sec?.meta_token ?? prev?.meta_token ?? null;
+      await admin.from('capi_client_setups').upsert(setup);
       if (sec?.calendly_token && sec?.calendly_subscription_uri) {
         try { await cal(sec.calendly_token, sec.calendly_subscription_uri, { method: 'DELETE' }); } catch { /* best effort */ }
       }
@@ -52,25 +84,31 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
-    if (b.action === 'connect_calendly') {
-      const me = await cal(b.token, '/users/me');
-      if (!me.ok) return json({ error: 'Calendly no aceptó ese token', details: me.data }, 400);
-      const userUri = me.data?.resource?.uri; const orgUri = me.data?.resource?.current_organization;
-      const hookUrl = `${url}/functions/v1/capi-calendly-webhook?flow=${b.flow_id}`;
-      const list = await cal(b.token, `/webhook_subscriptions?organization=${encodeURIComponent(orgUri)}&user=${encodeURIComponent(userUri)}&scope=user`);
-      for (const s of (list.data?.collection ?? [])) if (s?.callback_url === hookUrl && s?.uri) await cal(b.token, s.uri, { method: 'DELETE' });
-      const signingKey = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
-      const created = await cal(b.token, '/webhook_subscriptions', {
-        method: 'POST',
-        body: JSON.stringify({ url: hookUrl, events: ['invitee.created', 'invitee.canceled'], organization: orgUri, user: userUri, scope: 'user', signing_key: signingKey }),
-      });
-      if (!created.ok) {
-        const msg = created.status === 403 ? 'La cuenta de Calendly necesita un plan pago (Standard o superior) para avisos automáticos.' : 'Calendly rechazó la conexión';
-        return json({ error: msg, status: created.status, details: created.data }, 400);
+    if (b.action === 'create_flow') {
+      const { data: latest } = await admin.from('capi_flows').select('*').eq('client_id', b.client_id).order('created_at', { ascending: false }).limit(1).maybeSingle();
+      const { data: setup } = await admin.from('capi_client_setups').select('*').eq('client_id', b.client_id).maybeSingle();
+      const src: any = latest ?? setup ?? {};
+      const row: Record<string, unknown> = { client_id: b.client_id };
+      for (const k of FIELDS) if (src[k] !== null && src[k] !== undefined) row[k] = src[k];
+      const { data: flow, error } = await admin.from('capi_flows').insert({ ticket_value: 0, default_sale_value: 0, ...row }).select('id').single();
+      if (error) return json({ error: error.message }, 400);
+      let calToken: string | null = setup?.calendly_token ?? null; let metaToken: string | null = setup?.meta_token ?? null;
+      if (latest) {
+        const { data: ls } = await admin.from('capi_secrets').select('calendly_token, meta_token').eq('flow_id', latest.id).maybeSingle();
+        calToken = ls?.calendly_token ?? calToken; metaToken = ls?.meta_token ?? metaToken;
       }
-      await admin.from('capi_secrets').upsert({ flow_id: b.flow_id, calendly_token: b.token, calendly_signing_key: signingKey, calendly_subscription_uri: created.data?.resource?.uri ?? null, updated_at: new Date().toISOString() });
-      await admin.from('capi_flows').update({ calendly_connected: true, calendly_account_name: me.data?.resource?.name ?? me.data?.resource?.email ?? null }).eq('id', b.flow_id);
-      return json({ ok: true, account: me.data?.resource?.name ?? null });
+      if (metaToken) {
+        await admin.from('capi_secrets').upsert({ flow_id: flow.id, meta_token: metaToken, updated_at: new Date().toISOString() });
+        await admin.from('capi_flows').update({ meta_token_custom: true }).eq('id', flow.id);
+      }
+      let calendly = false;
+      if (calToken) calendly = !!(await connectCalendly(admin, url, flow.id, calToken)).ok;
+      return json({ ok: true, flow_id: flow.id, prefilled: !!(latest || setup), calendly });
+    }
+
+    if (b.action === 'connect_calendly') {
+      const r = await connectCalendly(admin, url, b.flow_id, b.token);
+      return r.ok ? json(r) : json({ error: r.error, status: r.status, details: r.details }, 400);
     }
 
     if (b.action === 'event_types') {
