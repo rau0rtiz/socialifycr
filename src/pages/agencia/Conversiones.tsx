@@ -25,6 +25,8 @@ export default function Conversiones() {
   const [selling, setSelling] = useState<CapiEvent | null>(null);
   const [saleValue, setSaleValue] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState('');
 
   const clients = useQuery({
     queryKey: ['capi-clients'], staleTime: 5 * 60_000,
@@ -48,6 +50,14 @@ export default function Conversiones() {
   });
 
   const client = clients.data?.find((c) => c.id === clientId);
+  const added = (clients.data ?? []).filter((c) => c.flows.length);
+  const available = (clients.data ?? []).filter((c) => !c.flows.length && c.name.toLowerCase().includes(search.toLowerCase()));
+  const addClient = async (id: string) => {
+    const { data, error } = await supabase.from('capi_flows').insert({ client_id: id, ticket_value: 0, default_sale_value: 0 }).select('id').single();
+    if (error) return toast.error('No se pudo agregar', { description: error.message });
+    await qc.invalidateQueries({ queryKey: ['capi-clients'] });
+    setAdding(false); setSearch(''); setParams({ client: id }); setEditing(data.id);
+  };
   const editingFlow = (flows.data ?? []).find((f) => f.id === editing) ?? null;
   const stats = useMemo(() => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' });
@@ -84,7 +94,7 @@ export default function Conversiones() {
           {clientId && <Button variant="ghost" size="icon" aria-label="Volver a clientes" onClick={() => setParams({})}><ArrowLeft className="h-5 w-5" /></Button>}
           <div className="mr-auto">
             <h1 className="flex items-center gap-2 text-2xl font-bold"><Target className="h-6 w-6 text-primary" />{client ? client.name : 'Conversiones'}</h1>
-            <p className="text-sm text-muted-foreground">{client ? 'Flujos que avisan a Meta' : 'Elegí un cliente para ver o crear sus conversiones'}</p>
+            <p className="text-sm text-muted-foreground">{client ? 'Flujos que avisan a Meta' : 'Clientes con conversiones activas'}</p>
           </div>
           {clientId && <Button variant="outline" size="icon" aria-label="Refrescar" onClick={() => { flows.refetch(); events.refetch(); }}><RefreshCw className="h-4 w-4" /></Button>}
         </div>
@@ -92,7 +102,7 @@ export default function Conversiones() {
         {!clientId && (
           clients.isLoading ? <Loader2 className="h-5 w-5 animate-spin" /> : (
             <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
-              {(clients.data ?? []).map((c) => {
+              {added.map((c) => {
                 const on = c.flows.some((f) => f.active);
                 return (
                   <button key={c.id} type="button" onClick={() => setParams({ client: c.id })} className="capi-card capi-card-hover flex flex-col items-center gap-3 p-5 text-center">
@@ -105,6 +115,9 @@ export default function Conversiones() {
                   </button>
                 );
               })}
+              <button type="button" onClick={() => setAdding(true)} className="capi-card capi-card-hover flex min-h-40 flex-col items-center justify-center gap-2 border-dashed p-5 text-muted-foreground">
+                <Plus className="h-7 w-7" /><span className="text-sm font-medium">Agregar cliente</span>
+              </button>
             </div>
           )
         )}
@@ -175,6 +188,21 @@ export default function Conversiones() {
       </div>
 
       <FlowWizard flow={editingFlow} open={!!editingFlow} onOpenChange={(o) => !o && setEditing(null)} />
+
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>Agregar cliente</DialogTitle><DialogDescription>Solo aparecen aquí los clientes que agregues.</DialogDescription></DialogHeader>
+          <Input aria-label="Buscar cliente" placeholder="Buscar cliente" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div className="grid max-h-[50dvh] grid-cols-2 gap-2 overflow-y-auto">
+            {available.map((c) => (
+              <button key={c.id} type="button" onClick={() => addClient(c.id)} className="capi-card capi-card-hover flex items-center gap-2 p-3 text-left text-sm">
+                {c.logo_url ? <img src={c.logo_url} alt="" className="h-8 w-8 rounded-lg object-contain" /> : <div className="h-8 w-8 rounded-lg bg-muted" />}
+                <span className="line-clamp-2">{c.name}</span>
+              </button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!selling} onOpenChange={(o) => !o && setSelling(null)}>
         <DialogContent className="sm:max-w-sm">
