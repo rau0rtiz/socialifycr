@@ -22,13 +22,15 @@ Conversiones
      └─ Actividad en vivo: cada evento enviado, con estado Meta (enviado / prueba / error)
 ```
 
-Asistente de nuevo flujo en 4 pasos visuales (mismo estilo de proceso que el plan de contenido):
+Principio visual: simple y amigable, solo grids y cards, poco texto y nada recargado. Lo detallado (crear flujo, ver un evento, marcar vendida) abre en ventana emergente; el resto se ve directo en las cards.
+
+Asistente de nuevo flujo en ventana emergente, 4 pasos cortos:
 1. **Origen** — Calendly (WhatsApp, Shopify, etc. aparecen como «próximamente»).
 2. **Qué cuenta** — qué tipos de evento de Calendly de ese cliente disparan (lista con checkboxes).
 3. **Qué recibe Meta** — evento de agenda (Purchase o Schedule), valor estimado con calculadora ticket × % cierre, evento de venta, moneda, píxel.
 4. **Probar y activar** — modo prueba con código de Meta, botón «Enviar evento de prueba», ver la respuesta y luego encender.
 
-Diagrama del flujo dentro de la tarjeta: `Calendly ─▶ Socialify ─▶ Meta Purchase`, con pulso cuando entra un evento. Estilo liquid glass + neón de la agencia.
+Cada card de flujo muestra solo: `Calendly ─▶ Meta Purchase`, interruptor activo, agendas de hoy/semana. Actividad en vivo como grid de cards pequeñas (nombre, hora, estado). Estilo liquid glass + neón de la agencia.
 
 ## Comportamiento
 - Agenda nueva → 1 evento de agenda (nunca duplicado: mismo identificador por cita).
