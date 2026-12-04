@@ -57,12 +57,13 @@ export const VideoPlayer = ({ item }: { item: CalendarItem }) => {
   if (item.thumbnail_url && !['reel', 'tiktok', 'short', 'story'].includes(item.content_type ?? '')) {
     return <CalendarThumb item={item} className="mx-auto block h-auto max-h-[50dvh] w-auto max-w-full rounded-lg" />;
   }
-  if (e?.kind === 'iframe') return <DriveVideo direct={e.direct} preview={e.src} provider={e.provider} />;
+  if (e?.kind === 'iframe') return <DriveVideo key={e.direct} direct={e.direct} preview={e.src} provider={e.provider} />;
   if (e?.kind === 'video')
     return (
       <div className="mx-auto" style={{ width: `min(100%, calc(48dvh * ${w / h}))` }}>
         <PlayerFrame label={e.provider}>
           <video
+            key={e.src}
             src={e.src}
             controls
             playsInline

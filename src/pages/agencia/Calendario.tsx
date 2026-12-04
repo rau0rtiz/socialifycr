@@ -473,7 +473,15 @@ function ItemDialog({ item, comments, onClose, onUpdate, onDelete, onComment, on
             <VideoPlayer item={{ ...item, video_url: form.video_url || null }} />
             <div className="space-y-1.5">
               <Label>Enlace del video (Google Drive o Milanote)</Label>
-              <Input value={form.video_url} placeholder="https://drive.google.com/file/d/…" onChange={(e) => setForm({ ...form, video_url: e.target.value })} onBlur={() => save('video_url')} />
+              <Input value={form.video_url} placeholder="https://drive.google.com/file/d/…" onFocus={(e) => e.currentTarget.select()} onPaste={(e) => {
+                // A pasted link always replaces the field: inserting it at the cursor used to
+                // splice new links into the middle of the old one and break the player.
+                const pasted = e.clipboardData.getData('text').trim();
+                if (!/^https?:\/\//i.test(pasted)) return;
+                e.preventDefault();
+                setForm({ ...form, video_url: pasted });
+                if ((item.video_url ?? '') !== pasted) onUpdate({ video_url: pasted } as any);
+              }} onChange={(e) => setForm({ ...form, video_url: e.target.value.trim() })} onBlur={() => save('video_url')} />
               <p className="text-[11px] text-muted-foreground">En Drive, compartilo como "Cualquier persona con el enlace".</p>
             </div>
             {item.content_type === 'carrusel' ? <CarouselEditor urls={item.carousel_urls ?? []} onChange={setSlides} upload={uploadSlide} /> :
