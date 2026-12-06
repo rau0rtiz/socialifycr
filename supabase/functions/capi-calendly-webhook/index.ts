@@ -41,7 +41,10 @@ Deno.serve(async (req) => {
     const { data: sec } = await admin.from('capi_secrets').select('calendly_signing_key').eq('flow_id', flowId).maybeSingle();
     if (!sec?.calendly_signing_key) return json({ error: 'Webhook no configurado' }, 404);
     const sig = req.headers.get('Calendly-Webhook-Signature') ?? req.headers.get('Calendly-Signature');
-    if (!(await verifySignature(sig, raw, sec.calendly_signing_key))) return json({ error: 'Firma inválida' }, 401);
+    // Conexiones por OAuth: Calendly firma con la clave de la app de la agencia.
+    const appKey = Deno.env.get('CALENDLY_OAUTH_WEBHOOK_SIGNING_KEY');
+    const valid = (await verifySignature(sig, raw, sec.calendly_signing_key)) || (!!appKey && (await verifySignature(sig, raw, appKey)));
+    if (!valid) return json({ error: 'Firma inválida' }, 401);
 
     const body = JSON.parse(raw);
     const p = body?.payload ?? {};
