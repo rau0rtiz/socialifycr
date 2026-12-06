@@ -50,6 +50,29 @@ export function FlowWizard({ flow, open, onOpenChange }: { flow: CapiFlow | null
       qc.invalidateQueries({ queryKey: ['capi-flows'] });
     } catch (e: any) { toast.error(e.message); } finally { setBusy(null); }
   };
+  const connectOAuth = async () => {
+    const popup = window.open('', 'calendly-oauth', 'width=600,height=760');
+    if (!popup) { toast.error('El navegador bloqueó la ventana. Permití ventanas emergentes.'); return; }
+    setBusy('oauth');
+    try {
+      const r = await capiInvoke({ action: 'oauth_start', flow_id: f.id, origin: window.location.origin });
+      const done = new Promise<string | null>((resolve, reject) => {
+        const onMsg = (e: MessageEvent) => {
+          if (e.origin !== window.location.origin || e.source !== popup || e.data?.connectorId !== 'calendly') return;
+          cleanup();
+          if (e.data.type === 'appUserConnectorOAuthComplete') resolve(e.data.account ?? null); else reject(new Error(e.data.reason ?? 'No se pudo conectar Calendly'));
+        };
+        const poll = window.setInterval(() => { if (popup.closed) { cleanup(); reject(new Error('Se cerró la ventana antes de terminar')); } }, 500);
+        const cleanup = () => { window.removeEventListener('message', onMsg); window.clearInterval(poll); };
+        window.addEventListener('message', onMsg);
+      });
+      popup.location.href = r.authorizationUrl;
+      const account = await done;
+      toast.success(`Calendly conectado${account ? `: ${account}` : ''}`);
+      set({ calendly_connected: true, calendly_account_name: account });
+      qc.invalidateQueries({ queryKey: ['capi-flows'] });
+    } catch (e: any) { popup.close(); toast.error(e.message); } finally { setBusy(null); }
+  };
   const saveMetaToken = async () => {
     setBusy('meta');
     try { await capiInvoke({ action: 'set_meta_token', flow_id: f.id, token: metaToken }); set({ meta_token_custom: !!metaToken.trim() }); setMetaToken(''); toast.success('Token guardado'); }
@@ -97,11 +120,16 @@ export function FlowWizard({ flow, open, onOpenChange }: { flow: CapiFlow | null
             {f.calendly_connected ? (
               <div className="capi-card flex items-center gap-3 p-3 text-sm"><Check className="h-4 w-4 text-primary" />Calendly conectado{f.calendly_account_name ? ` · ${f.calendly_account_name}` : ''}</div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-3">
+                <Button className="w-full" size="lg" onClick={connectOAuth} disabled={busy === 'oauth'}>{busy === 'oauth' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CalendarCheck className="mr-2 h-4 w-4" />}Conectar Calendly</Button>
+                <p className="text-xs text-muted-foreground">Se abre Calendly: entrá con la cuenta del cliente y tocá «Permitir».</p>
+                <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">Usar token personal</summary>
+              <div className="space-y-2 pt-2">
                 <Label htmlFor="capi-cal-token">Token personal de Calendly del cliente</Label>
                 <p className="text-xs text-muted-foreground">En su Calendly: Integraciones → API y webhooks → Generar token.</p>
                 <div className="flex gap-2"><Input id="capi-cal-token" type="password" value={calToken} onChange={(e) => setCalToken(e.target.value)} />
                   <Button onClick={connect} disabled={calToken.trim().length < 20 || busy === 'cal'}>{busy === 'cal' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Conectar</Button></div>
+              </div></details>
               </div>
             )}
             {f.calendly_connected && (

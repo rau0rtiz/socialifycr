@@ -4,6 +4,13 @@ import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
 import { saleEventId } from '../_shared/capi-core.ts';
 import { dispatchEvent } from '../_shared/meta-capi.ts';
+import { authorizeAppUserOAuth, callAsAppUser, exchangeAppUserOAuthCode } from '../_shared/appUserConnector.ts';
+import { decryptConnectionKey, encryptConnectionKey } from '../_shared/connectionKeyCrypto.ts';
+
+const GATEWAY = 'https://connector-gateway.lovable.dev';
+const CALENDLY_SCOPES = ['users:read', 'event_types:read', 'scheduled_events:read', 'webhooks:read', 'webhooks:write'];
+// Credenciales Calendly: token personal (texto plano heredado) u OAuth ('oauth:' + llave de conexión cifrada).
+const OAUTH = 'oauth:';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -11,6 +18,8 @@ const json = (body: unknown, status = 200) =>
 const CAL = 'https://api.calendly.com';
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('connect_calendly'), flow_id: z.string().uuid(), token: z.string().min(20).max(4000) }),
+  z.object({ action: z.literal('oauth_start'), flow_id: z.string().uuid(), origin: z.string().url().max(300) }),
+  z.object({ action: z.literal('oauth_complete'), flow_id: z.string().uuid(), code: z.string().min(4).max(4000) }),
   z.object({ action: z.literal('event_types'), flow_id: z.string().uuid() }),
   z.object({ action: z.literal('set_meta_token'), flow_id: z.string().uuid(), token: z.string().max(4000) }),
   z.object({ action: z.literal('send_test'), flow_id: z.string().uuid() }),
@@ -20,10 +29,18 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('mark_sold'), event_id: z.string().uuid(), value: z.number().min(0).max(10_000_000) }),
 ]);
 
-const cal = async (token: string, path: string, init?: RequestInit) => {
-  const res = await fetch(path.startsWith('http') ? path : `${CAL}${path}`, {
-    ...init, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-  });
+const cal = async (cred: string, path: string, init?: RequestInit) => {
+  let res: Response;
+  if (cred.startsWith(OAUTH)) {
+    const key = await decryptConnectionKey(cred.slice(OAUTH.length));
+    const p = path.startsWith(CAL) ? path.slice(CAL.length) : path;
+    const headers = new Headers(init?.headers); headers.set('Content-Type', 'application/json');
+    res = await callAsAppUser({ gatewayBaseUrl: GATEWAY, connectionAPIKey: key, connectorId: 'calendly', path: p, init: { ...init, headers } });
+  } else {
+    res = await fetch(path.startsWith('http') ? path : `${CAL}${path}`, {
+      ...init, headers: { Authorization: `Bearer ${cred}`, 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    });
+  }
   const text = await res.text(); let data: any = null; try { data = JSON.parse(text); } catch { data = text; }
   return { ok: res.ok, status: res.status, data };
 };
@@ -32,7 +49,7 @@ const FIELDS = ['pixel_id', 'test_event_code', 'booking_event', 'ticket_value', 
 
 async function connectCalendly(admin: any, url: string, flowId: string, token: string): Promise<any> {
   const me = await cal(token, '/users/me');
-  if (!me.ok) return { ok: false, error: 'Calendly no aceptó ese token', details: me.data };
+  if (!me.ok) return { ok: false, error: 'Calendly no aceptó la conexión', details: me.data };
   const userUri = me.data?.resource?.uri; const orgUri = me.data?.resource?.current_organization;
   const hookUrl = `${url}/functions/v1/capi-calendly-webhook?flow=${flowId}`;
   const list = await cal(token, `/webhook_subscriptions?organization=${encodeURIComponent(orgUri)}&user=${encodeURIComponent(userUri)}&scope=user`);
@@ -104,6 +121,28 @@ Deno.serve(async (req) => {
       let calendly = false;
       if (calToken) calendly = !!(await connectCalendly(admin, url, flow.id, calToken)).ok;
       return json({ ok: true, flow_id: flow.id, prefilled: !!(latest || setup), calendly });
+    }
+
+    if (b.action === 'oauth_start') {
+      const clientAPIKey = Deno.env.get('CALENDLY_APP_USER_CONNECTOR_CLIENT_API_KEY');
+      if (!clientAPIKey) return json({ error: 'Falta la app de Calendly de la agencia' }, 500);
+      const { data: fl } = await admin.from('capi_flows').select('client_id').eq('id', b.flow_id).maybeSingle();
+      if (!fl) return json({ error: 'Flujo no encontrado' }, 404);
+      const returnUrl = new URL(`/oauth/calendly/return?flow=${b.flow_id}`, b.origin).toString();
+      // La cuenta conectada es la del cliente, así que la conexión se identifica por client_id.
+      const { authorizationUrl } = await authorizeAppUserOAuth({
+        gatewayBaseUrl: GATEWAY, connectorId: 'calendly', appUserId: fl.client_id, clientAPIKey, returnUrl,
+        credentialsConfiguration: { scopes: CALENDLY_SCOPES },
+      });
+      return json({ authorizationUrl });
+    }
+
+    if (b.action === 'oauth_complete') {
+      const { connectionAPIKey, connectorId } = await exchangeAppUserOAuthCode(GATEWAY, b.code);
+      if (connectorId !== 'calendly') return json({ error: 'Conexión incorrecta' }, 400);
+      const cred = OAUTH + (await encryptConnectionKey(connectionAPIKey));
+      const r = await connectCalendly(admin, url, b.flow_id, cred);
+      return r.ok ? json(r) : json({ error: r.error, status: r.status, details: r.details }, 400);
     }
 
     if (b.action === 'connect_calendly') {
