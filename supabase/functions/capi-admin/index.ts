@@ -165,7 +165,12 @@ Deno.serve(async (req) => {
       if (!me.ok) return json({ connected: false, items: [], error: 'Token de Calendly vencido o revocado' });
       const r = await cal(sec.calendly_token, `/event_types?user=${encodeURIComponent(me.data.resource.uri)}&count=100`);
       if (!r.ok) return json({ error: 'No se pudieron leer las citas de Calendly', status: r.status, details: r.data }, 400);
-      const items = (r.data?.collection ?? []).map((e: any) => ({ uri: e.uri, name: e.name, active: e.active, duration: e.duration, scheduling_url: e.scheduling_url }));
+      // También las citas de otros anfitriones del equipo, si la cuenta puede verlas.
+      const org = me.data.resource.current_organization;
+      const ro = org ? await cal(sec.calendly_token, `/event_types?organization=${encodeURIComponent(org)}&count=100`) : null;
+      const seen = new Set<string>();
+      const all = [...(r.data?.collection ?? []), ...(ro?.ok ? ro.data?.collection ?? [] : [])].filter((e: any) => !seen.has(e.uri) && !!seen.add(e.uri));
+      const items = all.map((e: any) => ({ uri: e.uri, name: e.name, active: e.active, duration: e.duration, scheduling_url: e.scheduling_url }));
       return json({ connected: true, items });
     }
 
