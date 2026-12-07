@@ -1,6 +1,7 @@
 // ClickUp create-tasks: crea una task por pieza grabada (production_sheet_shots con done=true).
 // Si la pieza ya tiene clickup_task_id, hace PUT para actualizarla.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+const CALENDAR_IMPORT_FROM_MS = Date.parse('2026-11-01T00:00:00-06:00');
 import { calendarSyncFields, calendarFinalStatusPatch, isClickUpApproved, isClickUpCalendarExcluded, isClickUpTaskDeleted, calendarSpaceListIds, parseCalendarTaskTitle, calendarApprovalAwaitingCover, clickUpStatusFields } from '../_shared/calendar-clickup-rules.ts';
 
 const corsHeaders = {
@@ -221,6 +222,17 @@ async function syncClientCalendar(admin: ReturnType<typeof createClient>, cfg: {
         const parsed = parseCalendarTaskTitle(String(t.name || ''));
         const excluded = !parsed;
         const fields = { ...calendarSyncFields(t, parsed?.title ?? String(t.name || '')), clickup_approved: excluded };
+        // Tasks created in ClickUp up to October 2026 (Costa Rica) never enter «Por programar».
+        const oldTask = Number(t.date_created) > 0 && Number(t.date_created) < CALENDAR_IMPORT_FROM_MS;
+        if (oldTask && (!row || !row.publish_date)) {
+          if (row) {
+            const { error } = await admin.from('content_calendar_items').delete()
+              .eq('id', row.id).eq('client_id', cfg.client_id).is('publish_date', null);
+            if (error) throw error;
+            deleted += 1;
+          } else skipped += 1;
+          continue;
+        }
         if (row) {
           await updateLinked(row, t, fields);
           updated += 1;
