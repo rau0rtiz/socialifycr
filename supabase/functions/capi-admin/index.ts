@@ -7,6 +7,7 @@ import { dispatchEvent } from '../_shared/meta-capi.ts';
 import { authorizeAppUserOAuth, callAsAppUser, exchangeAppUserOAuthCode } from '../_shared/appUserConnector.ts';
 import { decryptConnectionKey, encryptConnectionKey } from '../_shared/connectionKeyCrypto.ts';
 import { testCodeError, testEventInput } from '../_shared/capi-test.ts';
+import { recordBooking } from '../_shared/capi-booking.ts';
 
 const GATEWAY = 'https://connector-gateway.lovable.dev';
 const CALENDLY_SCOPES = ['users:read', 'event_types:read', 'scheduled_events:read', 'webhooks:read', 'webhooks:write'];
@@ -24,6 +25,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('event_types'), flow_id: z.string().uuid() }),
   z.object({ action: z.literal('set_meta_token'), flow_id: z.string().uuid(), token: z.string().max(4000) }),
   z.object({ action: z.literal('send_test'), flow_id: z.string().uuid(), test_event_code: z.string().trim().max(100).optional(), event_name: z.string().max(50).optional(), value: z.number().min(0).max(10_000_000).optional(), currency: z.enum(['USD', 'CRC']).optional(), user_agent: z.string().max(500).optional(), source_url: z.string().url().max(500).optional() }),
+  z.object({ action: z.literal('sync_calendly'), flow_id: z.string().uuid() }),
   z.object({ action: z.literal('retry'), event_id: z.string().uuid() }),
   z.object({ action: z.literal('delete_flow'), flow_id: z.string().uuid() }),
   z.object({ action: z.literal('create_flow'), client_id: z.string().uuid() }),
@@ -53,13 +55,18 @@ async function connectCalendly(admin: any, url: string, flowId: string, token: s
   if (!me.ok) return { ok: false, error: 'Calendly no aceptó la conexión', details: me.data };
   const userUri = me.data?.resource?.uri; const orgUri = me.data?.resource?.current_organization;
   const hookUrl = `${url}/functions/v1/capi-calendly-webhook?flow=${flowId}`;
-  const list = await cal(token, `/webhook_subscriptions?organization=${encodeURIComponent(orgUri)}&user=${encodeURIComponent(userUri)}&scope=user`);
-  for (const s of (list.data?.collection ?? [])) if (s?.callback_url === hookUrl && s?.uri) await cal(token, s.uri, { method: 'DELETE' });
+  // Se escucha toda la organización: las citas pueden tener otro anfitrión del equipo (p. ej. otro usuario de Karen).
+  for (const scope of ['organization', 'user']) {
+    const list = await cal(token, `/webhook_subscriptions?organization=${encodeURIComponent(orgUri)}${scope === 'user' ? `&user=${encodeURIComponent(userUri)}` : ''}&scope=${scope}&count=100`);
+    for (const s of (list.data?.collection ?? [])) if (s?.callback_url === hookUrl && s?.uri) await cal(token, s.uri, { method: 'DELETE' });
+  }
   const signingKey = crypto.randomUUID().replaceAll('-', '') + crypto.randomUUID().replaceAll('-', '');
-  const created = await cal(token, '/webhook_subscriptions', {
+  const subscribe = (scope: 'organization' | 'user') => cal(token, '/webhook_subscriptions', {
     method: 'POST',
-    body: JSON.stringify({ url: hookUrl, events: ['invitee.created', 'invitee.canceled'], organization: orgUri, user: userUri, scope: 'user', signing_key: signingKey }),
+    body: JSON.stringify({ url: hookUrl, events: ['invitee.created', 'invitee.canceled'], organization: orgUri, ...(scope === 'user' ? { user: userUri } : {}), scope, signing_key: signingKey }),
   });
+  let created = await subscribe('organization');
+  if (!created.ok) created = await subscribe('user');
   if (!created.ok) {
     const msg = created.status === 403 ? 'La cuenta de Calendly necesita un plan pago (Standard o superior) para avisos automáticos.' : 'Calendly rechazó la conexión';
     return { ok: false, error: msg, status: created.status, details: created.data };
@@ -187,6 +194,47 @@ Deno.serve(async (req) => {
       }).select('id').single();
       if (error) return json({ error: error.message }, 500);
       return json({ ...await dispatchEvent(admin, row.id, { actionSource: 'website', userAgent: b.user_agent ?? req.headers.get('user-agent') ?? undefined, sourceUrl: b.source_url }), event_row_id: row.id, event_name: testInput.event_name, value: testInput.value, currency: testInput.currency });
+    }
+
+    if (b.action === 'sync_calendly') {
+      const { data: flow } = await admin.from('capi_flows').select('*').eq('id', b.flow_id).maybeSingle();
+      if (!flow) return json({ error: 'Flujo no encontrado' }, 404);
+      const { data: sec } = await admin.from('capi_secrets').select('calendly_token, calendly_subscription_uri').eq('flow_id', b.flow_id).maybeSingle();
+      if (!sec?.calendly_token) return json({ error: 'Calendly no está conectado' }, 400);
+      // 1) El aviso automático sigue activo en Calendly; si no, se vuelve a crear.
+      let webhook = 'activo'; let webhookError: unknown = null;
+      const sub = sec.calendly_subscription_uri ? await cal(sec.calendly_token, sec.calendly_subscription_uri) : null;
+      if (!sub?.ok || sub.data?.resource?.state !== 'active' || sub.data?.resource?.scope !== 'organization') {
+        const r = await connectCalendly(admin, url, b.flow_id, sec.calendly_token);
+        webhook = r.ok ? 'recreado' : 'error'; if (!r.ok) webhookError = { error: r.error, details: r.details };
+      }
+      // 2) Trae las agendas de los últimos 3 días por si algún aviso no llegó.
+      const me = await cal(sec.calendly_token, '/users/me');
+      if (!me.ok) return json({ error: 'Calendly no aceptó la conexión', details: me.data }, 400);
+      const since = new Date(Date.now() - 3 * 86400_000).toISOString();
+      const q = `status=active&min_start_time=${encodeURIComponent(since)}&count=100&sort=start_time:desc`;
+      const evs = await cal(sec.calendly_token, `/scheduled_events?user=${encodeURIComponent(me.data.resource.uri)}&${q}`);
+      if (!evs.ok) return json({ error: 'No se pudieron leer las agendas de Calendly', details: evs.data }, 400);
+      // Citas de equipo u otros anfitriones de la organización: se suman si la cuenta puede verlas.
+      const org = me.data.resource.current_organization;
+      const orgEvs = org ? await cal(sec.calendly_token, `/scheduled_events?organization=${encodeURIComponent(org)}&${q}`) : null;
+      const seen = new Set<string>();
+      evs.data.collection = [...(evs.data?.collection ?? []), ...(orgEvs?.ok ? orgEvs.data?.collection ?? [] : [])].filter((e: any) => !seen.has(e.uri) && !!seen.add(e.uri));
+      let found = 0, recorded = 0;
+      const sinceMs = Date.parse(since);
+      const fresh = (evs.data?.collection ?? []).filter((ev: any) => Date.parse(ev.created_at ?? '') >= sinceMs);
+      const other = fresh.filter((ev: any) => flow.calendly_event_types?.length && !flow.calendly_event_types.includes(ev.event_type)).map((ev: any) => ev.name);
+      for (const ev of fresh) {
+        if (flow.calendly_event_types?.length && !flow.calendly_event_types.includes(ev.event_type)) continue;
+        const inv = await cal(sec.calendly_token, `${ev.uri}/invitees?count=100`);
+        for (const i of (inv.data?.collection ?? [])) {
+          if (i.status === 'canceled') continue;
+          found++;
+          const r = await recordBooking(admin, flow, i, ev);
+          if ((r as any).recorded) recorded++;
+        }
+      }
+      return json({ ok: true, webhook, webhook_error: webhookError, found, recorded, other_types: other });
     }
 
     if (b.action === 'retry') return json(await dispatchEvent(admin, b.event_id));

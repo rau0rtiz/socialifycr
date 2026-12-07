@@ -29,6 +29,18 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; error?: string; response?: { events_received?: number; fbtrace_id?: string; messages?: string[] }; event_row_id?: string } | null>(null);
   const [watchSince, setWatchSince] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [syncNote, setSyncNote] = useState<string | null>(null);
+  // Revisa el aviso automático de Calendly y trae agendas recientes que no hayan llegado solas.
+  const syncBooking = async () => {
+    setSyncing(true); setSyncNote(null);
+    try {
+      const r = await capiInvoke({ action: 'sync_calendly', flow_id: flow.id });
+      setSyncNote(r.webhook === 'error' ? 'Calendly no dejó reactivar el aviso automático; revisá que la cuenta tenga plan pago.' : r.found ? `Calendly tiene ${r.found} agenda${r.found === 1 ? '' : 's'} reciente${r.found === 1 ? '' : 's'} de esta cita${r.recorded ? `; ${r.recorded} nueva${r.recorded === 1 ? '' : 's'} registrada${r.recorded === 1 ? '' : 's'}` : ''}.` : r.other_types?.length ? `Calendly tiene agendas nuevas, pero de otra cita (${[...new Set(r.other_types as string[])].join(', ')}) que no está incluida en este flujo.` : 'Calendly no muestra agendas nuevas de esta cita en los últimos 3 días.');
+      qc.invalidateQueries({ queryKey: ['capi-events'] });
+    } catch (err) { setSyncNote(err instanceof Error ? err.message : 'No se pudo revisar Calendly.'); }
+    finally { setSyncing(false); booking.refetch(); }
+  };
   const eventName = event === 'custom' ? custom : event;
   const valid = !testCodeError(code) && !!flow.pixel_id && /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(eventName) && value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 10_000_000;
   const types = useQuery({ queryKey: ['capi-test-links', flow.id], enabled: !!watchSince && flow.calendly_connected, queryFn: () => capiInvoke({ action: 'event_types', flow_id: flow.id }) });
@@ -97,7 +109,8 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
           {types.isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
           {(types.data?.items ?? []).filter((t: { uri: string; active: boolean }) => t.active && (!flow.calendly_event_types.length || flow.calendly_event_types.includes(t.uri))).map((t: { uri: string; name: string; scheduling_url?: string }, i: number) => t.scheduling_url && <Button key={t.uri} variant="outline" className="w-full justify-start whitespace-normal text-left" asChild><a href={t.scheduling_url} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-2 h-4 w-4 shrink-0" />{t.name} · opción {i + 1}</a></Button>)}
           {types.error && <p className="text-destructive">No se pudieron leer los enlaces de Calendly.</p>}
-          <Button variant="outline" onClick={() => booking.refetch()} disabled={booking.isFetching}><RefreshCw className={`mr-2 h-4 w-4 ${booking.isFetching ? 'animate-spin' : ''}`} />Comprobar agenda</Button>
+          <Button variant="outline" onClick={syncBooking} disabled={syncing || booking.isFetching}><RefreshCw className={`mr-2 h-4 w-4 ${syncing || booking.isFetching ? 'animate-spin' : ''}`} />Comprobar agenda</Button>
+          {syncNote && <p className="text-xs">{syncNote}</p>}
           <p role="status">{booking.error ? 'No se pudo comprobar la actividad. Intentá de nuevo.' : booking.data ? booking.data.status === 'prueba' ? 'Agenda recibida desde Calendly y aceptada por Meta en modo prueba.' : `Calendly entregó la agenda: ${booking.data.status}${booking.data.error ? ` · ${booking.data.error}` : ''}` : 'Esperando una agenda nueva de Calendly…'}</p>
           <p className="text-xs text-muted-foreground">Si no aparece, revisá que sea una cita nueva de un tipo seleccionado y que Calendly permita avisos automáticos.</p>
         </>}

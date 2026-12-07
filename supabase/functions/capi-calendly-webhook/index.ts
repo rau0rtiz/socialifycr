@@ -1,8 +1,8 @@
 // Recibe avisos del Calendly propio de un cliente (un webhook por flujo) y manda la agenda a Meta.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
-import { bookingEventId, eventTypeMatches } from '../_shared/capi-core.ts';
-import { dispatchEvent } from '../_shared/meta-capi.ts';
+import { bookingEventId } from '../_shared/capi-core.ts';
+import { recordBooking } from '../_shared/capi-booking.ts';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -22,13 +22,6 @@ const verifySignature = async (header: string | null, rawBody: string, key: stri
   return v1.includes(hex);
 };
 
-const phoneFrom = (p: any): string | null => {
-  if (p?.text_reminder_number) return p.text_reminder_number;
-  const qa = Array.isArray(p?.questions_and_answers) ? p.questions_and_answers : [];
-  const hit = qa.find((q: any) => /tel|phone|whats|celular|m[oó]vil/i.test(q?.question ?? ''));
-  return hit?.answer ?? null;
-};
-
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
   if (req.method !== 'POST') return json({ error: 'Método no permitido' }, 405);
@@ -39,12 +32,13 @@ Deno.serve(async (req) => {
   try {
     const raw = await req.text();
     const { data: sec } = await admin.from('capi_secrets').select('calendly_signing_key').eq('flow_id', flowId).maybeSingle();
+    console.log('capi-calendly-webhook aviso', flowId);
     if (!sec?.calendly_signing_key) return json({ error: 'Webhook no configurado' }, 404);
     const sig = req.headers.get('Calendly-Webhook-Signature') ?? req.headers.get('Calendly-Signature');
     // Conexiones por OAuth: Calendly firma con la clave de la app de la agencia.
     const appKey = Deno.env.get('CALENDLY_OAUTH_WEBHOOK_SIGNING_KEY');
     const valid = (await verifySignature(sig, raw, sec.calendly_signing_key)) || (!!appKey && (await verifySignature(sig, raw, appKey)));
-    if (!valid) return json({ error: 'Firma inválida' }, 401);
+    if (!valid) { console.warn('capi-calendly-webhook firma inválida', flowId); return json({ error: 'Firma inválida' }, 401); }
 
     const body = JSON.parse(raw);
     const p = body?.payload ?? {};
@@ -59,26 +53,12 @@ Deno.serve(async (req) => {
     }
     if (body?.event !== 'invitee.created') return json({ received: true, ignored: body?.event ?? 'desconocido' });
 
-    const evType: string | null = p?.scheduled_event?.event_type ?? null;
-    if (!eventTypeMatches(flow.calendly_event_types, evType)) return json({ received: true, ignored: 'tipo de evento no incluido' });
-
-    const { data: row, error } = await admin.from('capi_events').insert({
-      flow_id: flow.id, client_id: flow.client_id, kind: 'booking',
-      event_id: bookingEventId(inviteeUri), event_name: flow.booking_event,
-      value: flow.booking_value, currency: flow.currency,
-      test: flow.test_mode, status: flow.active ? 'pendiente' : 'pausado',
-      invitee_name: p?.name ?? null, invitee_email: p?.email ?? null, invitee_phone: phoneFrom(p),
-      event_type_name: p?.scheduled_event?.name ?? null, scheduled_at: p?.scheduled_event?.start_time ?? null,
-      source_uri: inviteeUri,
-    }).select('id').single();
-    if (error) {
-      if (error.code === '23505') return json({ received: true, ignored: 'duplicado' });
-      console.error('capi-calendly-webhook insert', error);
-      return json({ error: 'No se pudo registrar', details: error.message }, 500);
+    try {
+      return json({ received: true, ...(await recordBooking(admin, flow, p, p?.scheduled_event)) });
+    } catch (err) {
+      console.error('capi-calendly-webhook insert', err);
+      return json({ error: String(err) }, 500);
     }
-    if (!flow.active) return json({ received: true, paused: true });
-    const result = await dispatchEvent(admin, row.id);
-    return json({ received: true, sent: result.ok });
   } catch (err) {
     console.error('capi-calendly-webhook fatal', err);
     return json({ error: String(err) }, 500);
