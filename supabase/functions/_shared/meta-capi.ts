@@ -29,7 +29,7 @@ export const dispatchEvent = async (admin: any, eventRowId: string) => {
       event_name: ev.event_name,
       event_time: Math.floor(new Date(ev.created_at).getTime() / 1000),
       event_id: ev.event_id,
-      action_source: 'other',
+      action_source: 'system_generated',
       user_data: await buildUserData({ email: ev.invitee_email, phone: ev.invitee_phone, name: ev.invitee_name, externalId: ev.invitee_email }),
       custom_data: { value: Number(ev.value) || 0, currency: ev.currency, content_name: ev.event_type_name ?? undefined },
     }],
