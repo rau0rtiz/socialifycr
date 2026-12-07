@@ -1,0 +1,107 @@
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, ExternalLink, FlaskConical, Loader2, RefreshCw, Send, ShieldCheck } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { supabase } from '@/integrations/supabase/client';
+import { capiInvoke, type CapiFlow } from './capi-api';
+import { testCodeError } from '../../../supabase/functions/_shared/capi-test';
+
+const EVENTS = [
+  { name: 'Schedule', label: 'Agenda · Schedule' },
+  { name: 'Purchase', label: 'Compra · Purchase' },
+  { name: 'Lead', label: 'Contacto · Lead' },
+  { name: 'Contact', label: 'Consulta · Contact' },
+  { name: 'CompleteRegistration', label: 'Registro · CompleteRegistration' },
+  { name: 'custom', label: 'Otro evento' },
+];
+
+export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow: CapiFlow; onCodeSaved: (code: string) => void; onPrepareCalendly: () => Promise<boolean> }) {
+  const qc = useQueryClient();
+  const [step, setStep] = useState(0);
+  const [code, setCode] = useState(flow.test_event_code ?? '');
+  const [event, setEvent] = useState(EVENTS.some(e => e.name === flow.booking_event) ? flow.booking_event : 'custom');
+  const [custom, setCustom] = useState(flow.booking_event);
+  const [value, setValue] = useState(String(flow.booking_value));
+  const [currency, setCurrency] = useState(flow.currency);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; error?: string; response?: { events_received?: number; fbtrace_id?: string; messages?: string[] }; event_row_id?: string } | null>(null);
+  const [watchSince, setWatchSince] = useState<string | null>(null);
+  const eventName = event === 'custom' ? custom : event;
+  const valid = !testCodeError(code) && !!flow.pixel_id && /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(eventName) && value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 10_000_000;
+  const types = useQuery({ queryKey: ['capi-test-links', flow.id], enabled: !!watchSince && flow.calendly_connected, queryFn: () => capiInvoke({ action: 'event_types', flow_id: flow.id }) });
+  const booking = useQuery({
+    queryKey: ['capi-test-booking', flow.id, watchSince], enabled: !!watchSince, refetchInterval: watchSince ? 10_000 : false,
+    queryFn: async () => {
+      if (!watchSince) return null;
+      const { data, error } = await supabase.from('capi_events').select('*').eq('client_id', flow.client_id).eq('flow_id', flow.id).not('source_uri', 'is', null).gte('created_at', watchSince).order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  const send = async () => {
+    setBusy(true); setResult(null);
+    try {
+      const r = await capiInvoke({ action: 'send_test', flow_id: flow.id, test_event_code: code.trim(), event_name: eventName, value: Number(value), currency });
+      setResult(r); onCodeSaved(code.trim());
+      qc.invalidateQueries({ queryKey: ['capi-events'] }); qc.invalidateQueries({ queryKey: ['capi-flows'] });
+    } catch (err) { setResult({ ok: false, error: err instanceof Error ? err.message : 'No se pudo enviar la prueba.' }); }
+    finally { setBusy(false); }
+  };
+  const prepare = async () => {
+    setBusy(true);
+    try { if (await onPrepareCalendly()) setWatchSince(new Date().toISOString()); }
+    finally { setBusy(false); }
+  };
+
+  return <div className="space-y-5">
+    <div className="flex items-center gap-2 text-sm text-primary"><ShieldCheck className="h-5 w-5 shrink-0" /><span>Solo pruebas · no genera conversiones reales</span></div>
+    <div className="flex items-center gap-2 text-xs text-muted-foreground" aria-label="Etapas de prueba">
+      {['Destino', 'Evento', 'Enviar'].map((label, i) => <span key={label} className={`flex flex-1 items-center gap-2 border-b-2 pb-2 ${step === i ? 'border-primary text-primary' : 'border-border'}`}><span>{i + 1}</span>{label}</span>)}
+    </div>
+    {step === 0 && <div className="space-y-4">
+      <div><h3 className="font-semibold">¿Dónde verá Meta la prueba?</h3><p className="mt-1 break-all text-sm text-muted-foreground">Píxel: {flow.pixel_id || 'Falta completar en «Qué recibe Meta»'}</p></div>
+      <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground"><li>Abrí el Administrador de eventos de Meta.</li><li>Elegí este píxel y entrá a <strong className="text-foreground">Probar eventos</strong>.</li><li>Copiá el código que empieza con TEST y pegalo aquí.</li></ol>
+      <Button variant="outline" asChild><a href="https://business.facebook.com/events_manager2/" target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-2 h-4 w-4" />Abrir Meta</a></Button>
+      <div className="space-y-2"><Label htmlFor="capi-test-code">Código de prueba de Meta</Label><Input id="capi-test-code" value={code} placeholder="TEST12345" onChange={e => setCode(e.target.value.trim())} autoComplete="off" />{code && testCodeError(code) && <p className="text-sm text-destructive">{testCodeError(code)}</p>}</div>
+      <Button className="w-full" disabled={!!testCodeError(code) || !flow.pixel_id} onClick={() => setStep(1)}>Elegir evento</Button>
+    </div>}
+    {step === 1 && <div className="space-y-4">
+      <h3 className="font-semibold">¿Qué querés probar?</h3>
+      <div className="space-y-2"><Label>Evento de prueba</Label><Select value={event} onValueChange={setEvent}><SelectTrigger aria-label="Evento de prueba"><SelectValue /></SelectTrigger><SelectContent>{EVENTS.map(e => <SelectItem key={e.name} value={e.name}>{e.label}</SelectItem>)}</SelectContent></Select></div>
+      {event === 'custom' && <div className="space-y-2"><Label htmlFor="capi-custom-event">Nombre del evento</Label><Input id="capi-custom-event" value={custom} onChange={e => setCustom(e.target.value)} placeholder="VentaCerrada" /></div>}
+      <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label htmlFor="capi-test-value">Valor de prueba</Label><Input id="capi-test-value" type="number" min="0" max="10000000" step="0.01" value={value} onChange={e => setValue(e.target.value)} /></div><div className="space-y-2"><Label>Moneda de prueba</Label><Select value={currency} onValueChange={setCurrency}><SelectTrigger aria-label="Moneda de prueba"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="USD">USD</SelectItem><SelectItem value="CRC">CRC</SelectItem></SelectContent></Select></div></div>
+      <p className="text-xs text-muted-foreground">Se envía un contacto ficticio. El evento y el valor de tus agendas no cambian.</p>
+      <div className="flex justify-between"><Button variant="ghost" onClick={() => setStep(0)}>Atrás</Button><Button disabled={!valid} onClick={() => { setResult(null); setStep(2); }}>Revisar prueba</Button></div>
+    </div>}
+    {step === 2 && <div className="space-y-4">
+      <h3 className="font-semibold">Todo listo para enviar</h3>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm"><dt className="text-muted-foreground">Evento</dt><dd className="break-all font-medium">{eventName}</dd><dt className="text-muted-foreground">Valor</dt><dd>{currency} {Number(value).toLocaleString('es-CR')}</dd><dt className="text-muted-foreground">Destino</dt><dd className="break-all">{flow.pixel_id}</dd><dt className="text-muted-foreground">Código</dt><dd className="break-all">{code}</dd></dl>
+      <Button className="w-full" disabled={busy || !valid} onClick={send}>{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}{busy ? 'Esperando respuesta de Meta…' : result?.ok ? 'Enviar otra prueba igual' : 'Enviar prueba a Meta'}</Button>
+      {result && <div role="status" className={`space-y-2 border-l-2 pl-3 text-sm ${result.ok ? 'border-primary' : 'border-destructive'}`}>
+        <p className="flex items-center gap-2 font-semibold">{result.ok && <CheckCircle2 className="h-4 w-4 text-primary" />}{result.ok ? 'Meta recibió la prueba' : 'La prueba no fue aceptada'}</p>
+        {result.ok ? <><p>{result.response?.events_received ?? 0} evento recibido. Buscá <strong>{eventName}</strong> en «Probar eventos» del píxel {flow.pixel_id}.</p><p className="text-xs text-muted-foreground">Esto confirma Socialify → Meta; todavía no confirma Calendly → Socialify.</p></> : <><p className="break-words text-destructive">{result.error}</p><p className="text-muted-foreground">Revisá el píxel, el código y el permiso del token en «Qué recibe Meta».</p></>}
+        <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Respuesta de Meta</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(result.response ?? { error: result.error }, null, 2)}</pre></details>
+      </div>}
+      <Button variant="ghost" disabled={busy} onClick={() => { setResult(null); setStep(1); }}>Cambiar evento o valor</Button>
+    </div>}
+    <details className="border-t border-border pt-4"><summary className="cursor-pointer text-sm font-semibold">Probar también una agenda de Calendly</summary>
+      <div className="space-y-3 pt-3 text-sm">
+        <p className="text-muted-foreground">Una prueba manual no viene de Calendly. Para comprobar el recorrido completo, activá solo el modo prueba y creá una cita nueva.</p>
+        {!watchSince && <Button variant="outline" disabled={busy || !flow.calendly_connected || !flow.pixel_id || !!testCodeError(flow.test_event_code)} onClick={prepare}><FlaskConical className="mr-2 h-4 w-4" />Activar recepción en modo prueba</Button>}
+        {!watchSince && <p className="text-xs text-muted-foreground">Primero enviá una prueba a Meta. Esta acción guarda el flujo activo con modo prueba encendido.</p>}
+        {watchSince && <>
+          <p>Agendá con tus propios datos en una cita incluida en el flujo:</p>
+          {types.isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+          {(types.data?.items ?? []).filter((t: { uri: string; active: boolean }) => t.active && (!flow.calendly_event_types.length || flow.calendly_event_types.includes(t.uri))).map((t: { uri: string; name: string; scheduling_url?: string }, i: number) => t.scheduling_url && <Button key={t.uri} variant="outline" className="w-full justify-start whitespace-normal text-left" asChild><a href={t.scheduling_url} target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-2 h-4 w-4 shrink-0" />{t.name} · opción {i + 1}</a></Button>)}
+          {types.error && <p className="text-destructive">No se pudieron leer los enlaces de Calendly.</p>}
+          <Button variant="outline" onClick={() => booking.refetch()} disabled={booking.isFetching}><RefreshCw className={`mr-2 h-4 w-4 ${booking.isFetching ? 'animate-spin' : ''}`} />Comprobar agenda</Button>
+          <p role="status">{booking.error ? 'No se pudo comprobar la actividad. Intentá de nuevo.' : booking.data ? booking.data.status === 'prueba' ? 'Agenda recibida desde Calendly y aceptada por Meta en modo prueba.' : `Calendly entregó la agenda: ${booking.data.status}${booking.data.error ? ` · ${booking.data.error}` : ''}` : 'Esperando una agenda nueva de Calendly…'}</p>
+          <p className="text-xs text-muted-foreground">Si no aparece, revisá que sea una cita nueva de un tipo seleccionado y que Calendly permita avisos automáticos.</p>
+        </>}
+      </div>
+    </details>
+  </div>;
+}

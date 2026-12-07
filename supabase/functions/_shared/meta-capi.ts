@@ -1,5 +1,6 @@
 // Envío de eventos a la API de Conversiones de Meta y registro en capi_events.
 import { buildUserData } from './capi-core.ts';
+import { testCodeError } from './capi-test.ts';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 
@@ -19,6 +20,7 @@ export const dispatchEvent = async (admin: any, eventRowId: string) => {
     return { ok: false, error: msg, response: resp };
   };
   if (!flow?.pixel_id) return fail('Falta el píxel de Meta en el flujo');
+  if (ev.test && testCodeError(flow.test_event_code)) return fail('Falta un código de prueba válido de Meta. No se envió ningún evento real.');
   const token = await metaTokenFor(admin, flow.id);
   if (!token) return fail('No hay token de Meta disponible');
 
@@ -39,7 +41,7 @@ export const dispatchEvent = async (admin: any, eventRowId: string) => {
   });
   const text = await res.text();
   let body: any = text; try { body = JSON.parse(text); } catch { /* texto */ }
-  if (!res.ok) {
+  if (!res.ok || !(body?.events_received > 0)) {
     console.error(`meta-capi [${res.status}]: ${text}`);
     return fail(body?.error?.message ?? `Meta respondió ${res.status}`, body);
   }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, CalendarCheck, Loader2, Plus, RefreshCw, Target, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarCheck, FlaskConical, Loader2, Plus, RefreshCw, Target, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DashboardLayout } from '@/components/dashboard/DashboardLayout';
 import { supabase } from '@/integrations/supabase/client';
@@ -23,6 +23,7 @@ export default function Conversiones() {
   const [params, setParams] = useSearchParams();
   const clientId = params.get('client');
   const [editing, setEditing] = useState<string | null>(null);
+  const [wizardStep, setWizardStep] = useState(0);
   const [selling, setSelling] = useState<CapiEvent | null>(null);
   const [saleValue, setSaleValue] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -177,9 +178,10 @@ export default function Conversiones() {
                         <span className="text-xs text-muted-foreground">{!f.calendly_connected ? 'Falta conectar Calendly' : !f.pixel_id ? 'Falta el píxel' : f.test_mode ? 'Modo prueba' : f.active ? 'En vivo' : 'Pausado'}</span>
                         <div className="flex gap-1">
                           <Button size="icon" variant="ghost" className="h-8 w-8 text-muted-foreground hover:text-destructive" aria-label="Eliminar flujo" onClick={() => setDeleting(f)}><Trash2 className="h-4 w-4" /></Button>
-                          <Button size="sm" variant="outline" onClick={() => setEditing(f.id)}>Configurar</Button>
+                          <Button size="sm" variant="outline" onClick={() => { setWizardStep(0); setEditing(f.id); }}>Configurar</Button>
                         </div>
                       </div>
+                      <Button variant="outline" className="w-full" onClick={() => { setWizardStep(3); setEditing(f.id); }}><FlaskConical className="mr-2 h-4 w-4" />Probar con Meta</Button>
                     </div>
                   );
                 })}
@@ -218,7 +220,7 @@ export default function Conversiones() {
         )}
       </div>
 
-      <FlowWizard flow={editingFlow} open={!!editingFlow} onOpenChange={(o) => !o && setEditing(null)} />
+      <FlowWizard flow={editingFlow} open={!!editingFlow} initialStep={wizardStep} onOpenChange={(o) => !o && setEditing(null)} />
 
       <Dialog open={adding} onOpenChange={setAdding}>
         <DialogContent className="sm:max-w-md">
