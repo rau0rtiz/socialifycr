@@ -2,12 +2,12 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { z } from 'npm:zod@3';
-import { saleEventId } from '../_shared/capi-core.ts';
+import { eventTypeMatches, saleEventId } from '../_shared/capi-core.ts';
 import { dispatchEvent } from '../_shared/meta-capi.ts';
 import { authorizeAppUserOAuth, callAsAppUser, exchangeAppUserOAuthCode } from '../_shared/appUserConnector.ts';
 import { decryptConnectionKey, encryptConnectionKey } from '../_shared/connectionKeyCrypto.ts';
 import { testCodeError, testEventInput } from '../_shared/capi-test.ts';
-import { recordBooking } from '../_shared/capi-booking.ts';
+import { phoneFrom, recordBooking } from '../_shared/capi-booking.ts';
 
 const GATEWAY = 'https://connector-gateway.lovable.dev';
 const CALENDLY_SCOPES = ['users:read', 'event_types:read', 'scheduled_events:read', 'webhooks:read', 'webhooks:write'];
@@ -26,6 +26,8 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('set_meta_token'), flow_id: z.string().uuid(), token: z.string().max(4000) }),
   z.object({ action: z.literal('send_test'), flow_id: z.string().uuid(), test_event_code: z.string().trim().max(100).optional(), event_name: z.string().max(50).optional(), value: z.number().min(0).max(10_000_000).optional(), currency: z.enum(['USD', 'CRC']).optional(), user_agent: z.string().max(500).optional(), source_url: z.string().url().max(500).optional() }),
   z.object({ action: z.literal('sync_calendly'), flow_id: z.string().uuid() }),
+  z.object({ action: z.literal('recent_bookings'), flow_id: z.string().uuid() }),
+  z.object({ action: z.literal('send_booking_test'), flow_id: z.string().uuid(), invitee_uri: z.string().url().max(500), event_uri: z.string().url().max(500), test_event_code: z.string().trim().max(100), user_agent: z.string().max(500).optional(), source_url: z.string().url().max(500).optional() }),
   z.object({ action: z.literal('retry'), event_id: z.string().uuid() }),
   z.object({ action: z.literal('delete_flow'), flow_id: z.string().uuid() }),
   z.object({ action: z.literal('create_flow'), client_id: z.string().uuid() }),
@@ -240,6 +242,49 @@ Deno.serve(async (req) => {
         }
       }
       return json({ ok: true, webhook, webhook_error: webhookError, found, recorded, other_types: other });
+    }
+
+    // Lista agendas recientes para elegir cuál probar; no registra ni envía nada.
+    if (b.action === 'recent_bookings' || b.action === 'send_booking_test') {
+      const { data: flow } = await admin.from('capi_flows').select('*').eq('id', b.flow_id).maybeSingle();
+      if (!flow) return json({ error: 'Flujo no encontrado' }, 404);
+      const { data: sec } = await admin.from('capi_secrets').select('calendly_token').eq('flow_id', b.flow_id).maybeSingle();
+      if (!sec?.calendly_token) return json({ error: 'Calendly no está conectado' }, 400);
+      if (b.action === 'send_booking_test') {
+        const codeErr = testCodeError(b.test_event_code);
+        if (codeErr) return json({ ok: false, error: codeErr }, 400);
+        if (!b.invitee_uri.startsWith(`${b.event_uri}/invitees/`) || !b.event_uri.startsWith(`${CAL}/scheduled_events/`)) return json({ error: 'Agenda inválida' }, 400);
+        const [ev, inv] = await Promise.all([cal(sec.calendly_token, b.event_uri), cal(sec.calendly_token, b.invitee_uri)]);
+        if (!ev.ok || !inv.ok) return json({ error: 'Calendly no devolvió esa agenda', details: ev.ok ? inv.data : ev.data }, 400);
+        const scheduled = ev.data.resource, invitee = inv.data.resource;
+        await admin.from('capi_flows').update({ test_event_code: b.test_event_code }).eq('id', flow.id);
+        const { data: row, error } = await admin.from('capi_events').insert({
+          flow_id: flow.id, client_id: flow.client_id, kind: 'booking',
+          event_id: `calendly-test:${crypto.randomUUID()}`, event_name: flow.booking_event,
+          value: flow.booking_value, currency: flow.currency, test: true, status: 'pendiente',
+          invitee_name: invitee?.name ?? null, invitee_email: invitee?.email ?? null, invitee_phone: phoneFrom(invitee),
+          event_type_name: scheduled?.name ?? null, scheduled_at: scheduled?.start_time ?? null,
+        }).select('id').single();
+        if (error) return json({ error: error.message }, 500);
+        return json({ ...await dispatchEvent(admin, row.id, { actionSource: 'website', userAgent: b.user_agent ?? req.headers.get('user-agent') ?? undefined, sourceUrl: b.source_url }), event_row_id: row.id, event_name: flow.booking_event, value: flow.booking_value, currency: flow.currency });
+      }
+      const me = await cal(sec.calendly_token, '/users/me');
+      if (!me.ok) return json({ error: 'Calendly no aceptó la conexión', details: me.data }, 400);
+      const since = new Date(Date.now() - 7 * 86400_000).toISOString();
+      const q = `status=active&min_start_time=${encodeURIComponent(since)}&count=50&sort=start_time:desc`;
+      const org = me.data.resource.current_organization;
+      const lists = await Promise.all([cal(sec.calendly_token, `/scheduled_events?user=${encodeURIComponent(me.data.resource.uri)}&${q}`), org ? cal(sec.calendly_token, `/scheduled_events?organization=${encodeURIComponent(org)}&${q}`) : null]);
+      const seen = new Set<string>();
+      const evs = lists.flatMap(l => l?.ok ? l.data?.collection ?? [] : []).filter((e: any) => !seen.has(e.uri) && !!seen.add(e.uri))
+        .sort((a: any, z: any) => Date.parse(z.created_at) - Date.parse(a.created_at)).slice(0, 20);
+      const items = (await Promise.all(evs.map(async (ev: any) => {
+        const inv = await cal(sec.calendly_token, `${ev.uri}/invitees?count=10`);
+        return (inv.data?.collection ?? []).filter((i: any) => i.status !== 'canceled').map((i: any) => ({
+          invitee_uri: i.uri, event_uri: ev.uri, name: i.name, email: i.email, event_type_name: ev.name,
+          start_time: ev.start_time, created_at: i.created_at, included: eventTypeMatches(flow.calendly_event_types, ev.event_type),
+        }));
+      }))).flat();
+      return json({ ok: true, items });
     }
 
     if (b.action === 'retry') return json(await dispatchEvent(admin, b.event_id));

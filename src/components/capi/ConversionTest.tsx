@@ -41,6 +41,20 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
     } catch (err) { setSyncNote(err instanceof Error ? err.message : 'No se pudo revisar Calendly.'); }
     finally { setSyncing(false); booking.refetch(); }
   };
+  // Agendas recientes de Calendly para elegir cuál mandar como prueba (sin tocar el flujo real).
+  const [pickOpen, setPickOpen] = useState(false);
+  const [pickBusy, setPickBusy] = useState<string | null>(null);
+  const [pickResult, setPickResult] = useState<{ ok: boolean; error?: string; name?: string; messages?: string[] } | null>(null);
+  const recent = useQuery({ queryKey: ['capi-recent-bookings', flow.id], enabled: pickOpen && flow.calendly_connected, staleTime: 30_000, queryFn: () => capiInvoke({ action: 'recent_bookings', flow_id: flow.id }) });
+  const sendBooking = async (it: { invitee_uri: string; event_uri: string; name: string }) => {
+    setPickBusy(it.invitee_uri); setPickResult(null);
+    try {
+      const r = await capiInvoke({ action: 'send_booking_test', flow_id: flow.id, invitee_uri: it.invitee_uri, event_uri: it.event_uri, test_event_code: code.trim(), user_agent: navigator.userAgent, source_url: window.location.origin });
+      setPickResult({ ok: !!r.ok, error: r.error, name: it.name, messages: r.response?.messages });
+      qc.invalidateQueries({ queryKey: ['capi-events'] });
+    } catch (err) { setPickResult({ ok: false, error: err instanceof Error ? err.message : 'No se pudo enviar.', name: it.name }); }
+    finally { setPickBusy(null); }
+  };
   const eventName = event === 'custom' ? custom : event;
   const valid = !testCodeError(code) && !!flow.pixel_id && /^[A-Za-z][A-Za-z0-9_]{0,49}$/.test(eventName) && value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 10_000_000;
   const types = useQuery({ queryKey: ['capi-test-links', flow.id], enabled: !!watchSince && flow.calendly_connected, queryFn: () => capiInvoke({ action: 'event_types', flow_id: flow.id }) });
@@ -99,6 +113,23 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
       </div>}
       <Button variant="ghost" disabled={busy} onClick={() => { setResult(null); setStep(1); }}>Cambiar evento o valor</Button>
     </div>}
+    <details className="border-t border-border pt-4" onToggle={e => setPickOpen((e.target as HTMLDetailsElement).open)}><summary className="cursor-pointer text-sm font-semibold">Probar con una agenda que ya existe</summary>
+      <div className="space-y-3 pt-3 text-sm">
+        <p className="text-muted-foreground">Elegí una agenda de los últimos 7 días. Se manda solo esa, como <strong className="text-foreground">prueba</strong> con el código {code || 'TEST…'}, con el evento {flow.booking_event} y valor {flow.currency} {Number(flow.booking_value).toLocaleString('es-CR')}. No cuenta como conversión real ni se le avisa a nadie.</p>
+        {!flow.calendly_connected && <p className="text-destructive">Primero conectá Calendly.</p>}
+        {testCodeError(code) && <p className="text-destructive">Pegá arriba el código TEST de Meta.</p>}
+        {recent.isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+        {recent.error && <p className="text-destructive">No se pudieron leer las agendas de Calendly.</p>}
+        {recent.data && !(recent.data.items ?? []).length && <p className="text-muted-foreground">No hay agendas en los últimos 7 días.</p>}
+        <ul className="space-y-2">{(recent.data?.items ?? []).map((it: { invitee_uri: string; event_uri: string; name: string; email: string; event_type_name: string; start_time: string; included: boolean }) =>
+          <li key={it.invitee_uri} className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
+            <div className="min-w-0 flex-1"><p className="truncate font-medium">{it.name}</p><p className="truncate text-xs text-muted-foreground">{it.email} · {it.event_type_name}{!it.included && ' · no incluida en el flujo'}</p><p className="text-xs text-muted-foreground">{new Date(it.start_time).toLocaleString('es-CR', { timeZone: 'America/Costa_Rica', dateStyle: 'medium', timeStyle: 'short' })}</p></div>
+            <Button size="sm" disabled={!!pickBusy || !!testCodeError(code)} onClick={() => sendBooking(it)}>{pickBusy === it.invitee_uri ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}Usar como prueba</Button>
+          </li>)}</ul>
+        {recent.data && <Button variant="ghost" size="sm" onClick={() => recent.refetch()} disabled={recent.isFetching}><RefreshCw className={`mr-2 h-4 w-4 ${recent.isFetching ? 'animate-spin' : ''}`} />Actualizar lista</Button>}
+        {pickResult && <div role="status" className={`border-l-2 pl-3 ${pickResult.ok ? 'border-primary' : 'border-destructive'}`}><p className="font-semibold">{pickResult.ok ? `Meta recibió la prueba de ${pickResult.name}` : 'La prueba no fue aceptada'}</p>{pickResult.ok ? <p className="text-xs text-muted-foreground">Buscala en «Probar eventos» con el canal Website.</p> : <p className="text-destructive">{pickResult.error}</p>}{(pickResult.messages?.length ?? 0) > 0 && <p className="mt-1 break-words rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs">Aviso de Meta: {pickResult.messages?.join(' ')}</p>}</div>}
+      </div>
+    </details>
     <details className="border-t border-border pt-4"><summary className="cursor-pointer text-sm font-semibold">Probar también una agenda de Calendly</summary>
       <div className="space-y-3 pt-3 text-sm">
         <p className="text-muted-foreground">Una prueba manual no viene de Calendly. Para comprobar el recorrido completo, activá solo el modo prueba y creá una cita nueva.</p>
