@@ -66,7 +66,7 @@ export function PieceCard({ item, onOpen }: { item: CalendarItem; onOpen: () => 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <TypeBadge type={item.content_type} />
         <h3 className="line-clamp-2 text-[15px] font-semibold leading-snug">{item.title}</h3>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground first-letter:uppercase"><CalendarDays className="h-3.5 w-3.5" />{item.publish_date ? dayLabel(item.publish_date) : 'Por programar'}</p>
+        {item.publish_date && <p className="flex items-center gap-1.5 text-xs text-muted-foreground first-letter:uppercase"><CalendarDays className="h-3.5 w-3.5" />{dayLabel(item.publish_date)}</p>}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
           <StatusChip status={item.status} label={item.clickup_status} color={item.clickup_status_color} />
           <button type="button" onClick={onOpen} className={cn('inline-flex min-h-11 items-center gap-1 rounded-xl px-4 text-sm font-semibold', review ? 'bg-primary text-primary-foreground' : 'border border-border bg-secondary text-foreground')}>

@@ -77,10 +77,7 @@ export default function CalendarioPublico() {
   const open = data.items.find((i) => i.id === openId) ?? null;
   const pendingItems = data.items.filter(needsReview);
   const pending = pendingItems.length;
-  const unscheduled = data.items.filter((i) => !i.publish_date);
-
   const monthItems = data.items.filter(i => i.publish_date?.startsWith(`${ym?.y}-${String((ym?.m ?? 0) + 1).padStart(2, '0')}`));
-  const shown = [...monthItems, ...unscheduled];
   const shift = (delta: number) => { if (!ym) return; const d = new Date(Date.UTC(ym.y, ym.m + delta, 1)); setYm({ y: d.getUTCFullYear(), m: d.getUTCMonth() }); setDay(null); };
   const dayItems = day ? data.items.filter((i) => i.publish_date === day) : [];
   const segBtn = (active: boolean) => `flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold ${active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`;
@@ -158,12 +155,16 @@ export default function CalendarioPublico() {
                 </section>
               )}
             </>}
-            {(view === 'pieces' || unscheduled.length > 0) && (
-              <section className={view === 'calendar' ? 'mt-8' : ''}>
-                <h3 className="mb-3 text-sm font-medium text-muted-foreground">{view === 'calendar' ? 'Por programar' : `${shown.length} piezas este mes`}</h3>
-                <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                  {(view === 'calendar' ? unscheduled : shown).map(it => <PieceCard key={it.id} item={it} onOpen={() => setOpenId(it.id)} />)}
-                </div>
+            {view === 'pieces' && (
+              <section>
+                <h3 className="mb-3 text-sm font-medium text-muted-foreground">{monthItems.length} {monthItems.length === 1 ? 'pieza este mes' : 'piezas este mes'}</h3>
+                {monthItems.length === 0 ? (
+                  <p className="rounded-2xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">No hay publicaciones con fecha en {ym && monthLabel(ym.y, ym.m)}.</p>
+                ) : (
+                  <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                    {monthItems.map(it => <PieceCard key={it.id} item={it} onOpen={() => setOpenId(it.id)} />)}
+                  </div>
+                )}
               </section>
             )}
           </div>
