@@ -12,7 +12,8 @@ export const metaTokenFor = async (admin: any, flowId: string) => {
 };
 
 /** Envía el evento guardado en capi_events (por id) y actualiza su estado. */
-export const dispatchEvent = async (admin: any, eventRowId: string) => {
+export type DispatchOptions = { actionSource?: 'website' | 'system_generated'; userAgent?: string; sourceUrl?: string };
+export const dispatchEvent = async (admin: any, eventRowId: string, opts: DispatchOptions = {}) => {
   const { data: ev } = await admin.from('capi_events').select('*').eq('id', eventRowId).single();
   const { data: flow } = await admin.from('capi_flows').select('*').eq('id', ev.flow_id).single();
   const fail = async (msg: string, resp: unknown = null) => {
@@ -29,8 +30,12 @@ export const dispatchEvent = async (admin: any, eventRowId: string) => {
       event_name: ev.event_name,
       event_time: Math.floor(new Date(ev.created_at).getTime() / 1000),
       event_id: ev.event_id,
-      action_source: 'system_generated',
-      user_data: await buildUserData({ email: ev.invitee_email, phone: ev.invitee_phone, name: ev.invitee_name, externalId: ev.invitee_email }),
+      action_source: opts.actionSource ?? 'system_generated',
+      ...(opts.actionSource === 'website' && opts.sourceUrl ? { event_source_url: opts.sourceUrl } : {}),
+      user_data: {
+        ...await buildUserData({ email: ev.invitee_email, phone: ev.invitee_phone, name: ev.invitee_name, externalId: ev.invitee_email }),
+        ...(opts.actionSource === 'website' && opts.userAgent ? { client_user_agent: opts.userAgent } : {}),
+      },
       custom_data: { value: Number(ev.value) || 0, currency: ev.currency, content_name: ev.event_type_name ?? undefined },
     }],
   };

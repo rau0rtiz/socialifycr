@@ -44,7 +44,7 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
   const send = async () => {
     setBusy(true); setResult(null);
     try {
-      const r = await capiInvoke({ action: 'send_test', flow_id: flow.id, test_event_code: code.trim(), event_name: eventName, value: Number(value), currency });
+      const r = await capiInvoke({ action: 'send_test', flow_id: flow.id, test_event_code: code.trim(), event_name: eventName, value: Number(value), currency, user_agent: navigator.userAgent, source_url: window.location.origin });
       setResult(r); onCodeSaved(code.trim());
       qc.invalidateQueries({ queryKey: ['capi-events'] }); qc.invalidateQueries({ queryKey: ['capi-flows'] });
     } catch (err) { setResult({ ok: false, error: err instanceof Error ? err.message : 'No se pudo enviar la prueba.' }); }
@@ -63,7 +63,7 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
     </div>
     {step === 0 && <div className="space-y-4">
       <div><h3 className="font-semibold">¿Dónde verá Meta la prueba?</h3><p className="mt-1 break-all text-sm text-muted-foreground">Píxel: {flow.pixel_id || 'Falta completar en «Qué recibe Meta»'}</p></div>
-      <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground"><li>Abrí el Administrador de eventos de Meta.</li><li>Elegí este píxel y entrá a <strong className="text-foreground">Probar eventos</strong>.</li><li>Copiá el código que empieza con TEST y pegalo aquí.</li></ol>
+      <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground"><li>Abrí el Administrador de eventos de Meta.</li><li>Elegí este píxel y entrá a <strong className="text-foreground">Probar eventos</strong>.</li><li>Dejá el canal en <strong className="text-foreground">Website</strong>, copiá el código que empieza con TEST y pegalo aquí.</li></ol>
       <Button variant="outline" asChild><a href="https://business.facebook.com/events_manager2/" target="_blank" rel="noopener noreferrer"><ExternalLink className="mr-2 h-4 w-4" />Abrir Meta</a></Button>
       <div className="space-y-2"><Label htmlFor="capi-test-code">Código de prueba de Meta</Label><Input id="capi-test-code" value={code} placeholder="TEST12345" onChange={e => setCode(e.target.value.trim())} autoComplete="off" />{code && testCodeError(code) && <p className="text-sm text-destructive">{testCodeError(code)}</p>}</div>
       <Button className="w-full" disabled={!!testCodeError(code) || !flow.pixel_id} onClick={() => setStep(1)}>Elegir evento</Button>
@@ -82,7 +82,7 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
       <Button className="w-full" disabled={busy || !valid} onClick={send}>{busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}{busy ? 'Esperando respuesta de Meta…' : result?.ok ? 'Enviar otra prueba igual' : 'Enviar prueba a Meta'}</Button>
       {result && <div role="status" className={`space-y-2 border-l-2 pl-3 text-sm ${result.ok ? 'border-primary' : 'border-destructive'}`}>
         <p className="flex items-center gap-2 font-semibold">{result.ok && <CheckCircle2 className="h-4 w-4 text-primary" />}{result.ok ? 'Meta recibió la prueba' : 'La prueba no fue aceptada'}</p>
-        {result.ok ? <><p>{result.response?.events_received ?? 0} evento recibido. Buscá <strong>{eventName}</strong> en «Probar eventos» del píxel {flow.pixel_id}, con el canal <strong>CRM</strong> elegido en el menú de esa pestaña.</p>{(result.response?.messages?.length ?? 0) > 0 && <p className="break-words rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs">Aviso de Meta: {result.response?.messages?.join(' ')}</p>}<p className="text-xs text-muted-foreground">Esto confirma Socialify → Meta; todavía no confirma Calendly → Socialify.</p></> : <><p className="break-words text-destructive">{result.error}</p><p className="text-muted-foreground">Revisá el píxel, el código y el permiso del token en «Qué recibe Meta».</p></>}
+        {result.ok ? <><p>{result.response?.events_received ?? 0} evento recibido. Buscá <strong>{eventName}</strong> en «Probar eventos» del píxel {flow.pixel_id}, con el canal <strong>Website</strong> (el que Meta trae por defecto).</p>{(result.response?.messages?.length ?? 0) > 0 && <p className="break-words rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs">Aviso de Meta: {result.response?.messages?.join(' ')}</p>}<p className="text-xs text-muted-foreground">Esto confirma Socialify → Meta; todavía no confirma Calendly → Socialify.</p></> : <><p className="break-words text-destructive">{result.error}</p><p className="text-muted-foreground">Revisá el píxel, el código y el permiso del token en «Qué recibe Meta».</p></>}
         <details className="text-xs text-muted-foreground"><summary className="cursor-pointer">Respuesta de Meta</summary><pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(result.response ?? { error: result.error }, null, 2)}</pre></details>
       </div>}
       <Button variant="ghost" disabled={busy} onClick={() => { setResult(null); setStep(1); }}>Cambiar evento o valor</Button>

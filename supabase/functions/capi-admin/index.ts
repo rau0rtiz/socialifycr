@@ -23,7 +23,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('oauth_complete'), flow_id: z.string().uuid(), code: z.string().min(4).max(4000) }),
   z.object({ action: z.literal('event_types'), flow_id: z.string().uuid() }),
   z.object({ action: z.literal('set_meta_token'), flow_id: z.string().uuid(), token: z.string().max(4000) }),
-  z.object({ action: z.literal('send_test'), flow_id: z.string().uuid(), test_event_code: z.string().trim().max(100).optional(), event_name: z.string().max(50).optional(), value: z.number().min(0).max(10_000_000).optional(), currency: z.enum(['USD', 'CRC']).optional() }),
+  z.object({ action: z.literal('send_test'), flow_id: z.string().uuid(), test_event_code: z.string().trim().max(100).optional(), event_name: z.string().max(50).optional(), value: z.number().min(0).max(10_000_000).optional(), currency: z.enum(['USD', 'CRC']).optional(), user_agent: z.string().max(500).optional(), source_url: z.string().url().max(500).optional() }),
   z.object({ action: z.literal('retry'), event_id: z.string().uuid() }),
   z.object({ action: z.literal('delete_flow'), flow_id: z.string().uuid() }),
   z.object({ action: z.literal('create_flow'), client_id: z.string().uuid() }),
@@ -186,7 +186,7 @@ Deno.serve(async (req) => {
         invitee_name: 'Prueba Socialify', invitee_email: 'prueba@socialifycr.com', invitee_phone: '88888888', event_type_name: 'Evento de prueba',
       }).select('id').single();
       if (error) return json({ error: error.message }, 500);
-      return json({ ...await dispatchEvent(admin, row.id), event_row_id: row.id, event_name: testInput.event_name, value: testInput.value, currency: testInput.currency });
+      return json({ ...await dispatchEvent(admin, row.id, { actionSource: 'website', userAgent: b.user_agent ?? req.headers.get('user-agent') ?? undefined, sourceUrl: b.source_url }), event_row_id: row.id, event_name: testInput.event_name, value: testInput.value, currency: testInput.currency });
     }
 
     if (b.action === 'retry') return json(await dispatchEvent(admin, b.event_id));
