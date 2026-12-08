@@ -7,17 +7,16 @@ import { dispatchEvent } from '../_shared/meta-capi.ts';
 import { authorizeAppUserOAuth, callAsAppUser, exchangeAppUserOAuthCode } from '../_shared/appUserConnector.ts';
 import { decryptConnectionKey, encryptConnectionKey } from '../_shared/connectionKeyCrypto.ts';
 import { testCodeError, testEventInput } from '../_shared/capi-test.ts';
-import { phoneFrom, recordBooking } from '../_shared/capi-booking.ts';
+import { recordBooking } from '../_shared/capi-booking.ts';
+import { CAL, OAUTH, bookingDetails, cal, recentRoutingSubmissions } from '../_shared/capi-calendly.ts';
 
 const GATEWAY = 'https://connector-gateway.lovable.dev';
-const CALENDLY_SCOPES = ['users:read', 'event_types:read', 'scheduled_events:read', 'webhooks:read', 'webhooks:write'];
+const CALENDLY_SCOPES = ['users:read', 'event_types:read', 'scheduled_events:read', 'webhooks:read', 'webhooks:write', 'routing_forms:read'];
 // Credenciales Calendly: token personal (texto plano heredado) u OAuth ('oauth:' + llave de conexión cifrada).
-const OAUTH = 'oauth:';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
-const CAL = 'https://api.calendly.com';
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('connect_calendly'), flow_id: z.string().uuid(), token: z.string().min(20).max(4000) }),
   z.object({ action: z.literal('oauth_start'), flow_id: z.string().uuid(), origin: z.string().url().max(300) }),
@@ -33,22 +32,6 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('create_flow'), client_id: z.string().uuid() }),
   z.object({ action: z.literal('mark_sold'), event_id: z.string().uuid(), value: z.number().min(0).max(10_000_000) }),
 ]);
-
-const cal = async (cred: string, path: string, init?: RequestInit) => {
-  let res: Response;
-  if (cred.startsWith(OAUTH)) {
-    const key = await decryptConnectionKey(cred.slice(OAUTH.length));
-    const p = path.startsWith(CAL) ? path.slice(CAL.length) : path;
-    const headers = new Headers(init?.headers); headers.set('Content-Type', 'application/json');
-    res = await callAsAppUser({ gatewayBaseUrl: GATEWAY, connectionAPIKey: key, connectorId: 'calendly', path: p, init: { ...init, headers } });
-  } else {
-    res = await fetch(path.startsWith('http') ? path : `${CAL}${path}`, {
-      ...init, headers: { Authorization: `Bearer ${cred}`, 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
-    });
-  }
-  const text = await res.text(); let data: any = null; try { data = JSON.parse(text); } catch { data = text; }
-  return { ok: res.ok, status: res.status, data };
-};
 
 const FIELDS = ['pixel_id', 'test_event_code', 'booking_event', 'ticket_value', 'close_rate', 'booking_value', 'sale_event', 'default_sale_value', 'currency'] as const;
 
@@ -237,7 +220,7 @@ Deno.serve(async (req) => {
         for (const i of (inv.data?.collection ?? [])) {
           if (i.status === 'canceled') continue;
           found++;
-          const r = await recordBooking(admin, flow, i, ev);
+          const r = await recordBooking(admin, flow, i, ev, sec.calendly_token);
           if ((r as any).recorded) recorded++;
         }
       }
@@ -257,16 +240,17 @@ Deno.serve(async (req) => {
         const [ev, inv] = await Promise.all([cal(sec.calendly_token, b.event_uri), cal(sec.calendly_token, b.invitee_uri)]);
         if (!ev.ok || !inv.ok) return json({ error: 'Calendly no devolvió esa agenda', details: ev.ok ? inv.data : ev.data }, 400);
         const scheduled = ev.data.resource, invitee = inv.data.resource;
+        const details = await bookingDetails(sec.calendly_token, invitee);
         await admin.from('capi_flows').update({ test_event_code: b.test_event_code }).eq('id', flow.id);
         const { data: row, error } = await admin.from('capi_events').insert({
           flow_id: flow.id, client_id: flow.client_id, kind: 'booking',
           event_id: `calendly-test:${crypto.randomUUID()}`, event_name: flow.booking_event,
           value: flow.booking_value, currency: flow.currency, test: true, status: 'pendiente',
-          invitee_name: invitee?.name ?? null, invitee_email: invitee?.email ?? null, invitee_phone: phoneFrom(invitee),
+          invitee_name: invitee?.name ?? null, invitee_email: invitee?.email ?? null, invitee_phone: details.phone, form_answers: details,
           event_type_name: scheduled?.name ?? null, scheduled_at: scheduled?.start_time ?? null,
         }).select('id').single();
         if (error) return json({ error: error.message }, 500);
-        return json({ ...await dispatchEvent(admin, row.id, { actionSource: 'website', userAgent: b.user_agent ?? req.headers.get('user-agent') ?? undefined, sourceUrl: b.source_url }), event_row_id: row.id, event_name: flow.booking_event, value: flow.booking_value, currency: flow.currency });
+        return json({ details, ...await dispatchEvent(admin, row.id, { actionSource: 'website', userAgent: b.user_agent ?? req.headers.get('user-agent') ?? undefined, sourceUrl: b.source_url }), event_row_id: row.id, event_name: flow.booking_event, value: flow.booking_value, currency: flow.currency });
       }
       const me = await cal(sec.calendly_token, '/users/me');
       if (!me.ok) return json({ error: 'Calendly no aceptó la conexión', details: me.data }, 400);
@@ -274,15 +258,17 @@ Deno.serve(async (req) => {
       const q = `status=active&min_start_time=${encodeURIComponent(since)}&count=50&sort=start_time:desc`;
       const org = me.data.resource.current_organization;
       const lists = await Promise.all([cal(sec.calendly_token, `/scheduled_events?user=${encodeURIComponent(me.data.resource.uri)}&${q}`), org ? cal(sec.calendly_token, `/scheduled_events?organization=${encodeURIComponent(org)}&${q}`) : null]);
+      const subs = await recentRoutingSubmissions(sec.calendly_token, org);
       const seen = new Set<string>();
       const evs = lists.flatMap(l => l?.ok ? l.data?.collection ?? [] : []).filter((e: any) => !seen.has(e.uri) && !!seen.add(e.uri))
         .sort((a: any, z: any) => Date.parse(z.created_at) - Date.parse(a.created_at)).slice(0, 20);
       const items = (await Promise.all(evs.map(async (ev: any) => {
         const inv = await cal(sec.calendly_token, `${ev.uri}/invitees?count=10`);
-        return (inv.data?.collection ?? []).filter((i: any) => i.status !== 'canceled').map((i: any) => ({
+        return Promise.all((inv.data?.collection ?? []).filter((i: any) => i.status !== 'canceled').map(async (i: any) => ({
           invitee_uri: i.uri, event_uri: ev.uri, name: i.name, email: i.email, event_type_name: ev.name,
           start_time: ev.start_time, created_at: i.created_at, included: eventTypeMatches(flow.calendly_event_types, ev.event_type),
-        }));
+          details: await bookingDetails(sec.calendly_token, i, subs),
+        })));
       }))).flat();
       return json({ ok: true, items });
     }

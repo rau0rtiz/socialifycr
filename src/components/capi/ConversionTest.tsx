@@ -121,10 +121,11 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
         {recent.isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
         {recent.error && <p className="text-destructive">No se pudieron leer las agendas de Calendly.</p>}
         {recent.data && !(recent.data.items ?? []).length && <p className="text-muted-foreground">No hay agendas en los últimos 7 días.</p>}
-        <ul className="space-y-2">{(recent.data?.items ?? []).map((it: { invitee_uri: string; event_uri: string; name: string; email: string; event_type_name: string; start_time: string; included: boolean }) =>
+        <ul className="space-y-2">{(recent.data?.items ?? []).map((it: { invitee_uri: string; event_uri: string; name: string; email: string; event_type_name: string; start_time: string; included: boolean; details?: BookingDetails }) =>
           <li key={it.invitee_uri} className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
             <div className="min-w-0 flex-1"><p className="truncate font-medium">{it.name}</p><p className="truncate text-xs text-muted-foreground">{it.email} · {it.event_type_name}{!it.included && ' · no incluida en el flujo'}</p><p className="text-xs text-muted-foreground">{new Date(it.start_time).toLocaleString('es-CR', { timeZone: 'America/Costa_Rica', dateStyle: 'medium', timeStyle: 'short' })}</p></div>
             <Button size="sm" disabled={!!pickBusy || !!testCodeError(code)} onClick={() => sendBooking(it)}>{pickBusy === it.invitee_uri ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}Usar como prueba</Button>
+            <BookingData name={it.name} email={it.email} details={it.details} />
           </li>)}</ul>
         {recent.data && <Button variant="ghost" size="sm" onClick={() => recent.refetch()} disabled={recent.isFetching}><RefreshCw className={`mr-2 h-4 w-4 ${recent.isFetching ? 'animate-spin' : ''}`} />Actualizar lista</Button>}
         {pickResult && <div role="status" className={`border-l-2 pl-3 ${pickResult.ok ? 'border-primary' : 'border-destructive'}`}><p className="font-semibold">{pickResult.ok ? `Meta recibió la prueba de ${pickResult.name}` : 'La prueba no fue aceptada'}</p>{pickResult.ok ? <p className="text-xs text-muted-foreground">Buscala en «Probar eventos» con el canal Website.</p> : <p className="text-destructive">{pickResult.error}</p>}{(pickResult.messages?.length ?? 0) > 0 && <p className="mt-1 break-words rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs">Aviso de Meta: {pickResult.messages?.join(' ')}</p>}</div>}
@@ -148,4 +149,31 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
       </div>
     </details>
   </div>;
+}
+type BookingDetails = { phone: string | null; answers: { question: string; answer: string; source: 'formulario' | 'cita' }[]; routing: 'leido' | 'sin_formulario' | 'error'; routing_error?: string; tracking?: Record<string, string> };
+
+/** Qué datos de la persona salen hacia Meta y qué respondió en el formulario de Calendly. */
+export function BookingData({ name, email, details }: { name?: string | null; email?: string | null; details?: BookingDetails | null }) {
+  if (!details) return null;
+  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  const sent = [
+    { label: 'Nombre', ok: parts.length > 0 }, { label: 'Apellido', ok: parts.length > 1 },
+    { label: 'Correo', ok: !!email }, { label: 'Teléfono', ok: !!details.phone },
+  ];
+  const groups = (['formulario', 'cita'] as const).map(src => ({ src, items: details.answers.filter(a => a.source === src) })).filter(g => g.items.length);
+  return <details className="w-full text-xs">
+    <summary className="cursor-pointer text-primary">Ver datos que se capturaron</summary>
+    <div className="mt-2 space-y-3">
+      <div><p className="mb-1 font-semibold text-foreground">Se envía a Meta para reconocer a la persona</p>
+        <div className="flex flex-wrap gap-1.5">{sent.map(f => <span key={f.label} className={`rounded-full border px-2 py-0.5 ${f.ok ? 'border-primary/50 text-primary' : 'border-border text-muted-foreground line-through'}`}>{f.ok ? '✓' : '✕'} {f.label}</span>)}</div>
+        {!details.phone && <p className="mt-1 text-muted-foreground">Sin teléfono: conviene pedirlo como pregunta obligatoria en Calendly.</p>}
+      </div>
+      {details.routing === 'error' && <p className="text-destructive">No se pudo leer el formulario de enrutamiento. {details.routing_error}</p>}
+      {details.routing === 'sin_formulario' && <p className="text-muted-foreground">Esta agenda no pasó por un formulario de enrutamiento.</p>}
+      {groups.map(g => <div key={g.src}><p className="mb-1 font-semibold text-foreground">{g.src === 'formulario' ? 'Formulario de enrutamiento' : 'Preguntas de la cita'}</p>
+        <dl className="space-y-1">{g.items.map((a, i) => <div key={i}><dt className="text-muted-foreground">{a.question}</dt><dd className="break-words text-foreground">{a.answer}</dd></div>)}</dl></div>)}
+      {details.tracking && <p className="break-words text-muted-foreground">Origen: {Object.entries(details.tracking).map(([k, v]) => `${k}: ${v}`).join(' · ')}</p>}
+      <p className="text-muted-foreground">Las respuestas del formulario quedan guardadas en Socialify para usarlas después; hoy Meta solo recibe los datos de arriba.</p>
+    </div>
+  </details>;
 }

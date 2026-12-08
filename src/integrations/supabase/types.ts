@@ -1530,6 +1530,7 @@ export type Database = {
           event_name: string
           event_type_name: string | null
           flow_id: string
+          form_answers: Json | null
           id: string
           invitee_email: string | null
           invitee_name: string | null
@@ -1555,6 +1556,7 @@ export type Database = {
           event_name: string
           event_type_name?: string | null
           flow_id: string
+          form_answers?: Json | null
           id?: string
           invitee_email?: string | null
           invitee_name?: string | null
@@ -1579,6 +1581,7 @@ export type Database = {
           event_name?: string
           event_type_name?: string | null
           flow_id?: string
+          form_answers?: Json | null
           id?: string
           invitee_email?: string | null
           invitee_name?: string | null

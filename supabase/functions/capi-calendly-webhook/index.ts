@@ -31,7 +31,7 @@ Deno.serve(async (req) => {
   const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   try {
     const raw = await req.text();
-    const { data: sec } = await admin.from('capi_secrets').select('calendly_signing_key').eq('flow_id', flowId).maybeSingle();
+    const { data: sec } = await admin.from('capi_secrets').select('calendly_signing_key, calendly_token').eq('flow_id', flowId).maybeSingle();
     console.log('capi-calendly-webhook aviso', flowId);
     if (!sec?.calendly_signing_key) return json({ error: 'Webhook no configurado' }, 404);
     const sig = req.headers.get('Calendly-Webhook-Signature') ?? req.headers.get('Calendly-Signature');
@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
     if (body?.event !== 'invitee.created') return json({ received: true, ignored: body?.event ?? 'desconocido' });
 
     try {
-      return json({ received: true, ...(await recordBooking(admin, flow, p, p?.scheduled_event)) });
+      return json({ received: true, ...(await recordBooking(admin, flow, p, p?.scheduled_event, sec.calendly_token ?? null)) });
     } catch (err) {
       console.error('capi-calendly-webhook insert', err);
       return json({ error: String(err) }, 500);

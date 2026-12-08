@@ -1,0 +1,1 @@
+ALTER TABLE public.capi_events ADD COLUMN IF NOT EXISTS form_answers jsonb;
