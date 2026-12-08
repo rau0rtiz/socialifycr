@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck, Check, Loader2, MessageCircle, ShoppingBag } from 'lucide-react';
+import { CalendarCheck, Check, Loader2, MessageCircle, ShoppingBag , RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -112,7 +112,11 @@ export function FlowWizard({ flow, open, onOpenChange, initialStep = 0 }: { flow
         {step === 1 && (
           <div className="space-y-4 pt-2">
             {f.calendly_connected ? (
-              <div className="capi-card flex items-center gap-3 p-3 text-sm"><Check className="h-4 w-4 text-primary" />Calendly conectado{f.calendly_account_name ? ` · ${f.calendly_account_name}` : ''}</div>
+              <div className="capi-card space-y-3 p-3 text-sm">
+                <div className="flex items-center gap-3"><Check className="h-4 w-4 shrink-0 text-primary" /><span className="min-w-0 flex-1 truncate">Calendly conectado{f.calendly_account_name ? ` · ${f.calendly_account_name}` : ''}</span></div>
+                <Button variant="outline" className="w-full" onClick={connectOAuth} disabled={busy === 'oauth'}>{busy === 'oauth' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}Volver a conectar Calendly</Button>
+                <p className="text-xs text-muted-foreground">Usalo para dar permisos nuevos (por ejemplo, leer el formulario). Entrá con la cuenta del cliente y tocá «Permitir»; el flujo y sus ajustes se mantienen.</p>
+              </div>
             ) : (
               <div className="space-y-3">
                 <Button className="w-full" size="lg" onClick={connectOAuth} disabled={busy === 'oauth'}>{busy === 'oauth' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CalendarCheck className="mr-2 h-4 w-4" />}Conectar Calendly</Button>
