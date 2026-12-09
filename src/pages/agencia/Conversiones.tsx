@@ -16,7 +16,8 @@ import { capiInvoke, type CapiEvent, type CapiFlow } from '@/components/capi/cap
 
 const weekAgo = () => new Date(Date.now() - 7 * 864e5).toISOString();
 const crDate = (iso?: string | null) => iso ? new Date(iso).toLocaleString('es-CR', { timeZone: 'America/Costa_Rica', dateStyle: 'medium', timeStyle: 'short' }) : '—';
-const STATUS: Record<string, string> = { enviado: 'Enviado', prueba: 'Prueba', error: 'Error', pendiente: 'Enviando', pausado: 'Pausado' };
+const STATUS: Record<string, string> = { enviado: 'Enviado', prueba: 'Prueba', error: 'Error', pendiente: 'Enviando', pausado: 'Pausado', descartado: 'No califica', revisar: 'Revisar' };
+const QUALIFICATION: Record<string, string> = { calificado: 'Calificada', no_califica: 'No califica', revisar: 'Sin respuesta económica' };
 
 export default function Conversiones() {
   const qc = useQueryClient();
@@ -38,9 +39,9 @@ export default function Conversiones() {
       const [{ data: cs }, { data: fs }, { data: es }] = await Promise.all([
         supabase.from('clients').select('id, name, logo_url').order('name'),
         supabase.from('capi_flows').select('client_id, active'),
-        supabase.from('capi_events').select('client_id').eq('kind', 'booking').eq('test', false).gte('created_at', since),
+        supabase.from('capi_events').select('client_id, qualification_status').eq('kind', 'booking').eq('test', false).gte('created_at', since),
       ]);
-      return (cs ?? []).map((c) => ({ ...c, flows: (fs ?? []).filter((f) => f.client_id === c.id), week: (es ?? []).filter((e) => e.client_id === c.id).length }));
+      return (cs ?? []).map((c) => ({ ...c, flows: (fs ?? []).filter((f) => f.client_id === c.id), week: (es ?? []).filter((e) => e.client_id === c.id && (!e.qualification_status || e.qualification_status === 'calificado')).length }));
     },
   });
   const flows = useQuery({
@@ -64,7 +65,7 @@ export default function Conversiones() {
   const editingFlow = (flows.data ?? []).find((f) => f.id === editing) ?? null;
   const stats = useMemo(() => {
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' });
-    const real = (events.data ?? []).filter((e) => !e.test && e.kind === 'booking');
+    const real = (events.data ?? []).filter((e) => !e.test && e.kind === 'booking' && (!e.qualification_status || e.qualification_status === 'calificado'));
     return (flowId: string) => {
       const mine = real.filter((e) => e.flow_id === flowId);
       return {
@@ -203,10 +204,11 @@ export default function Conversiones() {
                       </div>
                       <p className="text-xs text-muted-foreground">{e.kind === 'sale' ? 'Venta cerrada' : e.event_type_name ?? 'Agenda'} · {crDate(e.created_at)}{e.canceled ? ' · cancelada' : ''}</p>
                       <p className="text-sm tabular-nums">{e.event_name} · {e.currency} {Number(e.value).toLocaleString('es-CR')}</p>
+                      {e.qualification_status && <p className="text-xs text-muted-foreground">{QUALIFICATION[e.qualification_status] ?? e.qualification_status}{e.qualification_answer ? ` · ${e.qualification_answer}` : ''}</p>}
                       {e.error && <p className="text-xs text-destructive">{e.error}</p>}
                       <div className="flex gap-2">
                         {e.status === 'error' && <Button size="sm" variant="outline" disabled={busy === e.id} onClick={() => act(e.id, { action: 'retry', event_id: e.id }, 'Reenviado a Meta')}>Reintentar</Button>}
-                        {e.kind === 'booking' && !e.test && !e.sold && e.source_uri && (
+                        {e.kind === 'booking' && !e.test && !e.sold && e.source_uri && (!e.qualification_status || e.qualification_status === 'calificado') && (
                           <Button size="sm" variant="outline" onClick={() => { setSelling(e); setSaleValue(Number((flows.data ?? []).find((f) => f.id === e.flow_id)?.default_sale_value ?? 0)); }}>Marcar vendida</Button>
                         )}
                         {e.sold && <span className="text-xs text-primary">Vendida</span>}

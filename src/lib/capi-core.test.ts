@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bookingEventId, bookingValueFrom, eventTypeMatches, normEmail, normPhone, saleEventId, splitName } from '../../supabase/functions/_shared/capi-core';
+import { bookingEventId, bookingValueFrom, economicQualification, eventTypeMatches, normEmail, normPhone, saleEventId, splitName } from '../../supabase/functions/_shared/capi-core';
 
 describe('Conversiones Meta', () => {
   it('valor por agenda = ticket × % de cierre', () => {
@@ -23,5 +23,18 @@ describe('Conversiones Meta', () => {
     expect(eventTypeMatches([], 'a')).toBe(true);
     expect(eventTypeMatches(['a'], 'a')).toBe(true);
     expect(eventTypeMatches(['a'], 'b')).toBe(false);
+  });
+  it('una capacidad económica afirmativa califica la agenda', () => {
+    const result = economicQualification([{ question: 'La inversión total es de US$3.500. ¿Cuál opción describe mejor tu situación?', answer: 'Puedo asumir el total en cuotas' }]);
+    expect(result.status).toBe('calificado');
+    expect(result.answer).toBe('Puedo asumir el total en cuotas');
+  });
+  it('cualquier respuesta que dice que no puede pagar descarta la agenda', () => {
+    expect(economicQualification([{ question: 'Capacidad económica', answer: 'No puedo pagar la inversión ahora' }]).status).toBe('no_califica');
+    expect(economicQualification([{ question: 'Capacidad económica', answer: 'No tengo el presupuesto' }]).status).toBe('no_califica');
+  });
+  it('sin respuesta económica la agenda queda para revisión y no califica automáticamente', () => {
+    expect(economicQualification([]).status).toBe('revisar');
+    expect(economicQualification([{ question: 'Nombre completo', answer: 'Raúl Ortiz' }]).status).toBe('revisar');
   });
 });

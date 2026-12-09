@@ -30,6 +30,34 @@ export const saleEventId = (inviteeUri: string) => `sale:${inviteeUri}`;
 export const eventTypeMatches = (selected: string[] | null | undefined, eventTypeUri?: string | null) =>
   !selected?.length || (!!eventTypeUri && selected.includes(eventTypeUri));
 
+export type EconomicQualification = {
+  status: 'calificado' | 'no_califica' | 'revisar';
+  question: string | null;
+  answer: string | null;
+};
+
+const normalized = (value: string) => value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+const ECONOMIC_QUESTION = /(?:\binversion total\b.*\b(?:opcion|situacion)\b|\bcapacidad economica\b)/;
+const CANNOT_PAY = [
+  /\bno (?:puedo|podemos|puede|pueden)\b/,
+  /\bno tengo (?:el )?(?:dinero|presupuesto|capacidad economica|recursos)\b/,
+  /\bsin (?:dinero|presupuesto|capacidad economica|recursos)\b/,
+  /\bno estoy en condiciones\b/,
+  /\bno me es posible (?:pagar|asumir|costear)\b/,
+];
+
+/** Solo una respuesta económica explícita y distinta de «no puede pagar» califica. */
+export const economicQualification = (answers: { question: string; answer: string }[]): EconomicQualification => {
+  const hit = answers.find((a) => ECONOMIC_QUESTION.test(normalized(a.question)) && a.answer.trim());
+  if (!hit) return { status: 'revisar', question: null, answer: null };
+  const answer = normalized(hit.answer);
+  return {
+    status: CANNOT_PAY.some((pattern) => pattern.test(answer)) ? 'no_califica' : 'calificado',
+    question: hit.question,
+    answer: hit.answer,
+  };
+};
+
 export const sha256 = async (v: string) => {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v));
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');

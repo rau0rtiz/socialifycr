@@ -1473,6 +1473,7 @@ export type Database = {
           default_sale_value: number | null
           meta_token: string | null
           pixel_id: string | null
+          qualify_economic_capacity: boolean
           sale_event: string | null
           test_event_code: string | null
           ticket_value: number | null
@@ -1489,6 +1490,7 @@ export type Database = {
           default_sale_value?: number | null
           meta_token?: string | null
           pixel_id?: string | null
+          qualify_economic_capacity?: boolean
           sale_event?: string | null
           test_event_code?: string | null
           ticket_value?: number | null
@@ -1504,6 +1506,7 @@ export type Database = {
           default_sale_value?: number | null
           meta_token?: string | null
           pixel_id?: string | null
+          qualify_economic_capacity?: boolean
           sale_event?: string | null
           test_event_code?: string | null
           ticket_value?: number | null
@@ -1537,6 +1540,8 @@ export type Database = {
           invitee_phone: string | null
           kind: string
           meta_response: Json | null
+          qualification_answer: string | null
+          qualification_status: string | null
           scheduled_at: string | null
           sent_at: string | null
           sold: boolean
@@ -1563,6 +1568,8 @@ export type Database = {
           invitee_phone?: string | null
           kind?: string
           meta_response?: Json | null
+          qualification_answer?: string | null
+          qualification_status?: string | null
           scheduled_at?: string | null
           sent_at?: string | null
           sold?: boolean
@@ -1588,6 +1595,8 @@ export type Database = {
           invitee_phone?: string | null
           kind?: string
           meta_response?: Json | null
+          qualification_answer?: string | null
+          qualification_status?: string | null
           scheduled_at?: string | null
           sent_at?: string | null
           sold?: boolean
@@ -1630,6 +1639,7 @@ export type Database = {
           meta_token_custom: boolean
           name: string
           pixel_id: string | null
+          qualify_economic_capacity: boolean
           sale_event: string
           source: string
           test_event_code: string | null
@@ -1654,6 +1664,7 @@ export type Database = {
           meta_token_custom?: boolean
           name?: string
           pixel_id?: string | null
+          qualify_economic_capacity?: boolean
           sale_event?: string
           source?: string
           test_event_code?: string | null
@@ -1677,6 +1688,7 @@ export type Database = {
           meta_token_custom?: boolean
           name?: string
           pixel_id?: string | null
+          qualify_economic_capacity?: boolean
           sale_event?: string
           source?: string
           test_event_code?: string | null

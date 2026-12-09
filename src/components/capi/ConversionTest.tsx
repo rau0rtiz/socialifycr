@@ -36,7 +36,8 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
     setSyncing(true); setSyncNote(null);
     try {
       const r = await capiInvoke({ action: 'sync_calendly', flow_id: flow.id });
-      setSyncNote(r.webhook === 'error' ? 'Calendly no dejó reactivar el aviso automático; revisá que la cuenta tenga plan pago.' : r.found ? `Calendly tiene ${r.found} agenda${r.found === 1 ? '' : 's'} reciente${r.found === 1 ? '' : 's'} de esta cita${r.recorded ? `; ${r.recorded} nueva${r.recorded === 1 ? '' : 's'} registrada${r.recorded === 1 ? '' : 's'}` : ''}.` : r.other_types?.length ? `Calendly tiene agendas nuevas, pero de otra cita (${[...new Set(r.other_types as string[])].join(', ')}) que no está incluida en este flujo.` : 'Calendly no muestra agendas nuevas de esta cita en los últimos 3 días.');
+      const qualificationNote = r.excluded ? ` ${r.excluded} no calificó y no se envió a Meta.` : r.review ? ` ${r.review} quedó para revisión y no se envió a Meta.` : '';
+      setSyncNote((r.webhook === 'error' ? 'Calendly no dejó reactivar el aviso automático; revisá que la cuenta tenga plan pago.' : r.found ? `Calendly tiene ${r.found} agenda${r.found === 1 ? '' : 's'} reciente${r.found === 1 ? '' : 's'} de esta cita${r.recorded ? `; ${r.recorded} nueva${r.recorded === 1 ? '' : 's'} registrada${r.recorded === 1 ? '' : 's'}` : ''}.` : r.other_types?.length ? `Calendly tiene agendas nuevas, pero de otra cita (${[...new Set(r.other_types as string[])].join(', ')}) que no está incluida en este flujo.` : 'Calendly no muestra agendas nuevas de esta cita en los últimos 3 días.') + qualificationNote);
       qc.invalidateQueries({ queryKey: ['capi-events'] });
     } catch (err) { setSyncNote(err instanceof Error ? err.message : 'No se pudo revisar Calendly.'); }
     finally { setSyncing(false); booking.refetch(); }
@@ -115,17 +116,18 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
     </div>}
     <details className="border-t border-border pt-4" onToggle={e => setPickOpen((e.target as HTMLDetailsElement).open)}><summary className="cursor-pointer text-sm font-semibold">Probar con una agenda que ya existe</summary>
       <div className="space-y-3 pt-3 text-sm">
-        <p className="text-muted-foreground">Elegí una agenda de los últimos 7 días. Se manda solo esa, como <strong className="text-foreground">prueba</strong> con el código {code || 'TEST…'}, con el evento {flow.booking_event} y valor {flow.currency} {Number(flow.booking_value).toLocaleString('es-CR')}. No cuenta como conversión real ni se le avisa a nadie.</p>
+        <p className="text-muted-foreground">Elegí una agenda de los últimos 7 días. Se manda solo esa, como <strong className="text-foreground">prueba</strong> con el código {code || 'TEST…'}, con el evento {flow.booking_event} y valor {flow.currency} {Number(flow.booking_value).toLocaleString('es-CR')}. Si el filtro económico está activo, solo se habilitan las calificadas. No cuenta como conversión real ni se le avisa a nadie.</p>
         {!flow.calendly_connected && <p className="text-destructive">Primero conectá Calendly.</p>}
         {testCodeError(code) && <p className="text-destructive">Pegá arriba el código TEST de Meta.</p>}
         {recent.isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
         {recent.error && <p className="text-destructive">No se pudieron leer las agendas de Calendly.</p>}
         {recent.data && !(recent.data.items ?? []).length && <p className="text-muted-foreground">No hay agendas en los últimos 7 días.</p>}
-        <ul className="space-y-2">{(recent.data?.items ?? []).map((it: { invitee_uri: string; event_uri: string; name: string; email: string; event_type_name: string; start_time: string; included: boolean; details?: BookingDetails }) =>
+        <ul className="space-y-2">{(recent.data?.items ?? []).map((it: { invitee_uri: string; event_uri: string; name: string; email: string; event_type_name: string; start_time: string; included: boolean; details?: BookingDetails; qualification?: EconomicQualification }) =>
           <li key={it.invitee_uri} className="flex flex-wrap items-center gap-2 rounded-lg border border-border p-3">
             <div className="min-w-0 flex-1"><p className="truncate font-medium">{it.name}</p><p className="truncate text-xs text-muted-foreground">{it.email} · {it.event_type_name}{!it.included && ' · no incluida en el flujo'}</p><p className="text-xs text-muted-foreground">{new Date(it.start_time).toLocaleString('es-CR', { timeZone: 'America/Costa_Rica', dateStyle: 'medium', timeStyle: 'short' })}</p></div>
-            <Button size="sm" disabled={!!pickBusy || !!testCodeError(code)} onClick={() => sendBooking(it)}>{pickBusy === it.invitee_uri ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}Usar como prueba</Button>
-            <BookingData name={it.name} email={it.email} details={it.details} />
+            {it.qualification && <span className={`rounded-full px-2 py-1 text-xs ${it.qualification.status === 'calificado' ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground'}`}>{it.qualification.status === 'calificado' ? 'Calificada' : it.qualification.status === 'no_califica' ? 'No califica' : 'Revisar'}</span>}
+            <Button size="sm" disabled={!!pickBusy || !!testCodeError(code) || (it.qualification ? it.qualification.status !== 'calificado' : false)} onClick={() => sendBooking(it)}>{pickBusy === it.invitee_uri ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Send className="mr-2 h-4 w-4" />}{it.qualification && it.qualification.status !== 'calificado' ? 'No se envía' : 'Usar como prueba'}</Button>
+            <BookingData name={it.name} email={it.email} details={it.details} qualification={it.qualification} />
           </li>)}</ul>
         {recent.data && <Button variant="ghost" size="sm" onClick={() => recent.refetch()} disabled={recent.isFetching}><RefreshCw className={`mr-2 h-4 w-4 ${recent.isFetching ? 'animate-spin' : ''}`} />Actualizar lista</Button>}
         {pickResult && <div role="status" className={`border-l-2 pl-3 ${pickResult.ok ? 'border-primary' : 'border-destructive'}`}><p className="font-semibold">{pickResult.ok ? `Meta recibió la prueba de ${pickResult.name}` : 'La prueba no fue aceptada'}</p>{pickResult.ok ? <p className="text-xs text-muted-foreground">Buscala en «Probar eventos» con el canal Website.</p> : <p className="text-destructive">{pickResult.error}</p>}{(pickResult.messages?.length ?? 0) > 0 && <p className="mt-1 break-words rounded border border-amber-500/40 bg-amber-500/10 p-2 text-xs">Aviso de Meta: {pickResult.messages?.join(' ')}</p>}</div>}
@@ -151,9 +153,10 @@ export function ConversionTest({ flow, onCodeSaved, onPrepareCalendly }: { flow:
   </div>;
 }
 type BookingDetails = { phone: string | null; answers: { question: string; answer: string; source: 'formulario' | 'cita' }[]; routing: 'leido' | 'sin_formulario' | 'error'; routing_error?: string; tracking?: Record<string, string> };
+type EconomicQualification = { status: 'calificado' | 'no_califica' | 'revisar'; question: string | null; answer: string | null };
 
 /** Qué datos de la persona salen hacia Meta y qué respondió en el formulario de Calendly. */
-export function BookingData({ name, email, details }: { name?: string | null; email?: string | null; details?: BookingDetails | null }) {
+export function BookingData({ name, email, details, qualification }: { name?: string | null; email?: string | null; details?: BookingDetails | null; qualification?: EconomicQualification | null }) {
   if (!details) return null;
   const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
   const sent = [
@@ -164,6 +167,7 @@ export function BookingData({ name, email, details }: { name?: string | null; em
   return <details className="w-full text-xs">
     <summary className="cursor-pointer text-primary">Ver datos que se capturaron</summary>
     <div className="mt-2 space-y-3">
+      {qualification && <div className="rounded-lg border border-border p-2"><p className="font-semibold text-foreground">{qualification.status === 'calificado' ? 'Agenda calificada: sí se envía Schedule' : qualification.status === 'no_califica' ? 'No califica: no se envía a Meta' : 'Revisar: falta la respuesta económica; no se envía a Meta'}</p>{qualification.answer && <p className="mt-1 text-muted-foreground">Capacidad económica: {qualification.answer}</p>}</div>}
       <div><p className="mb-1 font-semibold text-foreground">Se envía a Meta para reconocer a la persona</p>
         <div className="flex flex-wrap gap-1.5">{sent.map(f => <span key={f.label} className={`rounded-full border px-2 py-0.5 ${f.ok ? 'border-primary/50 text-primary' : 'border-border text-muted-foreground line-through'}`}>{f.ok ? '✓' : '✕'} {f.label}</span>)}</div>
         {!details.phone && <p className="mt-1 text-muted-foreground">Sin teléfono: conviene pedirlo como pregunta obligatoria en Calendly.</p>}

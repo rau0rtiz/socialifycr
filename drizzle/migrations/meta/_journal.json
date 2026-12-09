@@ -134,6 +134,20 @@
       "when": 1796737243609,
       "tag": "0018_capi_events_form_answers",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796845062026,
+      "tag": "0019_capi_economic_qualification",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796845081536,
+      "tag": "0020_preserve_capi_economic_qualification",
+      "breakpoints": true
     }
   ]
 }

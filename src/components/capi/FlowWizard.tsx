@@ -143,6 +143,12 @@ export function FlowWizard({ flow, open, onOpenChange, initialStep = 0 }: { flow
                 {types.data?.error && <p className="text-sm text-destructive">{types.data.error}</p>}
               </div>
             )}
+            {f.calendly_connected && (
+              <label className="capi-card flex cursor-pointer items-center justify-between gap-4 p-4">
+                <span><span className="block text-sm font-medium">Filtrar por capacidad económica</span><span className="mt-1 block text-xs text-muted-foreground">Solo se envía {f.booking_event} si la respuesta no indica que no puede pagar. Si falta, la agenda queda para revisión.</span></span>
+                <Switch checked={f.qualify_economic_capacity} onCheckedChange={(v) => set({ qualify_economic_capacity: v })} />
+              </label>
+            )}
           </div>
         )}
 
