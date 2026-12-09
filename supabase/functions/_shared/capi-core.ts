@@ -37,7 +37,7 @@ export type EconomicQualification = {
 };
 
 const normalized = (value: string) => value.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
-const ECONOMIC_QUESTION = /(?:\binversion total\b.*\b(?:opcion|situacion)\b|\bcapacidad economica\b)/;
+const ECONOMIC_QUESTION = /(?:\binversion(?: total| minima)?\b.*\b(?:opcion|situacion)\b|\bcapacidad economica\b)/;
 const CANNOT_PAY = [
   /\bno (?:puedo|podemos|puede|pueden)\b/,
   /\bno tengo (?:el )?(?:dinero|presupuesto|capacidad economica|recursos)\b/,

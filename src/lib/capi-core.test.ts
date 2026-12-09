@@ -38,3 +38,10 @@ describe('Conversiones Meta', () => {
     expect(economicQualification([{ question: 'Nombre completo', answer: 'Raúl Ortiz' }]).status).toBe('revisar');
   });
 });
+
+describe('economicQualification con pregunta de inversión mínima', () => {
+  it('reconoce la pregunta nueva de inversión mínima', () => {
+    const r = economicQualification([{ question: 'Sabiendo que la inversión mínima es de $2,000. ¿Cuál opción describe mejor tu situación?', answer: 'Puedo asumir la inversión y prefiero pagar de contado' }]);
+    expect(r.status).toBe('calificado');
+  });
+});
