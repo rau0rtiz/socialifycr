@@ -1,3 +1,4 @@
+import { isCronCaller, unauthorized } from '../_shared/cron-auth.ts';
 // Sync Instant Form leads from a Google Sheet into instant_form_leads + customer_contacts.
 // Auth: validates caller JWT and checks they have access to the client.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -133,10 +134,9 @@ Deno.serve(async (req) => {
     const authHeader = req.headers.get('Authorization');
     const bearer = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : '';
     const body = await req.json().catch(() => ({}));
-    // Cron mode: triggered by pg_cron; syncs all configured sources.
-    // This function is locked down by Lovable's edge gateway (anon-key required) so we
-    // accept body.cron === true without an additional secret.
-    const isCron = body.cron === true;
+    // Cron mode: triggered by pg_cron with x-cron-secret; syncs all configured sources.
+    if (body.cron === true && !isCronCaller(req)) return unauthorized(corsHeaders);
+    const isCron = body.cron === true && isCronCaller(req);
 
 
 

@@ -3,6 +3,7 @@ import { callSetterModel, type HistoryMessage } from '../_shared/setter-agent.ts
 import { buildRollingContext } from '../_shared/conversation-summary.ts';
 import { FOLLOWUP_RULES, cancelPendingFollowups, scheduleFollowupJob } from '../_shared/followups.ts';
 import { notifyHumanNeeded } from '../_shared/human-alert.ts';
+import { isCronCaller, unauthorized } from '../_shared/cron-auth.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -18,21 +19,15 @@ const FLAG_DELAY_H = 24;
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (!isCronCaller(req)) return unauthorized(corsHeaders);
   if (req.method !== 'POST') return json({ error: 'Método no permitido' }, 405);
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!;
   const lovableKey = Deno.env.get('LOVABLE_API_KEY');
   const admin = createClient(supabaseUrl, serviceKey);
 
   try {
-    // Acepta llamada interna (service key) o el cron (apikey anon).
-    const bearer = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
-    const apikey = req.headers.get('apikey') ?? '';
-    if (bearer !== serviceKey && apikey !== anonKey && bearer !== anonKey) {
-      return json({ error: 'No autorizado' }, 401);
-    }
     if (!lovableKey) return json({ error: 'LOVABLE_API_KEY no está configurada' }, 500);
 
     const { data: settings } = await admin

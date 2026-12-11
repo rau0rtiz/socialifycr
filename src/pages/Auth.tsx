@@ -14,11 +14,6 @@ import loginBanner from '@/assets/login-banner.jpg';
 const emailSchema = z.string().email('Email inválido');
 const passwordSchema = z.string().min(6, 'La contraseña debe tener al menos 6 caracteres');
 
-// Quick demo seller shortcut: user "vender" + pass "pass" -> real credentials behind the scenes
-const QUICK_USER = 'vender';
-const QUICK_PASS = 'pass';
-const QUICK_EMAIL = 'vender@socialify.local';
-const QUICK_REAL_PASS = 'QuickSeller!2026';
 
 const Auth = () => {
   const [isLoading, setIsLoading] = useState(false);
@@ -42,17 +37,8 @@ const Auth = () => {
     }
   }, [user, navigate, nextPath, blocked]);
 
-  const isQuickShortcut = (e: string, p: string) =>
-    e.trim().toLowerCase() === QUICK_USER && p === QUICK_PASS;
-
   const validateForm = () => {
     const newErrors: { email?: string; password?: string } = {};
-
-    // Skip validation when using the quick demo shortcut
-    if (mode === 'login' && isQuickShortcut(email, password)) {
-      setErrors({});
-      return true;
-    }
 
     const emailResult = emailSchema.safeParse(email);
     if (!emailResult.success) {
@@ -74,12 +60,8 @@ const Auth = () => {
     e.preventDefault();
     if (!validateForm()) return;
 
-    const useQuick = isQuickShortcut(email, password);
-    const realEmail = useQuick ? QUICK_EMAIL : email;
-    const realPassword = useQuick ? QUICK_REAL_PASS : password;
-
     setIsLoading(true);
-    const { error } = await signIn(realEmail, realPassword);
+    const { error } = await signIn(email, password);
     setIsLoading(false);
 
     if (error) {
