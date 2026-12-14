@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
   try {
     const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '').trim();
     const { data: bridge } = await admin.from('external_bot_bridge')
-      .select('webhook_url, signing_secret, send_token_sha256').eq('id', 'vale').maybeSingle();
+      .select('webhook_url, signing_secret, send_token_sha256, webhook_bearer').eq('id', 'vale').maybeSingle();
     if (!token || !bridge?.send_token_sha256 || !safeEqual(await sha256Hex(token), String(bridge.send_token_sha256).toLowerCase())) {
       return json({ error: 'No autorizado' }, 401);
     }
@@ -37,7 +37,7 @@ Deno.serve(async (req) => {
     if (b.action === 'ping_forward') {
       if (!bridge.webhook_url || !bridge.signing_secret) return json({ error: 'Falta webhook_url o signing_secret' }, 400);
       try {
-        const r = await postSigned(bridge.webhook_url, bridge.signing_secret, { event: 'ping', test: true, sent_at: new Date().toISOString() });
+        const r = await postSigned(bridge.webhook_url, bridge.signing_secret, { event: 'ping', test: true, sent_at: new Date().toISOString() }, false, bridge.webhook_bearer ?? null);
         return json(r);
       } catch (e) {
         return json({ ok: false, status: 0, ms: Date.now() - started, error: String(e) });

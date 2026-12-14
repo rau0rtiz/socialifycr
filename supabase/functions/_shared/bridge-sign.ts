@@ -13,7 +13,7 @@ export function safeEqual(a: string, b: string): boolean {
 }
 
 /** POST firmado estilo Stripe: X-Socialify-Signature: t=<unix>,v1=<hex hmac(`${t}.${rawBody}`)> */
-export async function postSigned(url: string, secret: string, payload: Record<string, unknown>, addForwardedAt = false) {
+export async function postSigned(url: string, secret: string, payload: Record<string, unknown>, addForwardedAt = false, bearer: string | null = null) {
   if (addForwardedAt) payload.forwarded_at = new Date().toISOString();
   const rawBody = JSON.stringify(payload);
   const t = Math.floor(Date.now() / 1000);
@@ -22,7 +22,11 @@ export async function postSigned(url: string, secret: string, payload: Record<st
   const start = Date.now();
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Socialify-Signature': `t=${t},v1=${v1}` },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Socialify-Signature': `t=${t},v1=${v1}`,
+      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+    },
     body: rawBody,
     signal: AbortSignal.timeout(8000),
   });

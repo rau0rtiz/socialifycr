@@ -447,7 +447,7 @@ async function forwardToBridge(admin: any, d: {
   bodyText: string; attachments: unknown[]; mid: string | null; occurredAt: string; receivedAt: string;
 }): Promise<void> {
   try {
-    const { data: bridge } = await admin.from('external_bot_bridge').select('enabled, webhook_url, signing_secret').eq('id', 'vale').maybeSingle();
+    const { data: bridge } = await admin.from('external_bot_bridge').select('enabled, webhook_url, signing_secret, webhook_bearer').eq('id', 'vale').maybeSingle();
     if (!bridge?.enabled || !bridge.webhook_url || !bridge.signing_secret) return;
     const { data: conn } = await admin.from('channel_connections').select('external_account_id').eq('channel', 'instagram').limit(1).maybeSingle();
     if (!conn?.external_account_id || String(conn.external_account_id) !== d.receivingAccountId) return;
@@ -465,7 +465,7 @@ async function forwardToBridge(admin: any, d: {
       receiving_account_id: d.receivingAccountId, username: ident?.username ?? null, name: contact?.display_name ?? null,
       text: d.bodyText, attachments: d.attachments, message_id: d.mid, timestamp: d.occurredAt,
       received_at: d.receivedAt, history,
-    }, true);
+    }, true, bridge.webhook_bearer ?? null);
     console.log('bridge-forward', r.status, r.ms);
   } catch (e) {
     console.error('bridge-forward error', e);

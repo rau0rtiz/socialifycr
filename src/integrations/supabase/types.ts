@@ -4040,6 +4040,7 @@ export type Database = {
           send_token_sha256: string | null
           signing_secret: string | null
           updated_at: string
+          webhook_bearer: string | null
           webhook_url: string | null
         }
         ComputedFields: never
@@ -4049,6 +4050,7 @@ export type Database = {
           send_token_sha256?: string | null
           signing_secret?: string | null
           updated_at?: string
+          webhook_bearer?: string | null
           webhook_url?: string | null
         }
         Update: {
@@ -4057,6 +4059,7 @@ export type Database = {
           send_token_sha256?: string | null
           signing_secret?: string | null
           updated_at?: string
+          webhook_bearer?: string | null
           webhook_url?: string | null
         }
         Relationships: []

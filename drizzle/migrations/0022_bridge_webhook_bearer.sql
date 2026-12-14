@@ -1,0 +1,1 @@
+ALTER TABLE public.external_bot_bridge ADD COLUMN webhook_bearer text;
