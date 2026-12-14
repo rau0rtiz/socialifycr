@@ -84,3 +84,6 @@ verify_jwt = false
 
 [functions.capi-calendly-webhook]
 verify_jwt = false
+
+[functions.vale-ig-send]
+verify_jwt = false

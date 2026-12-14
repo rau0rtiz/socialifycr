@@ -4033,6 +4033,34 @@ export type Database = {
         }
         Relationships: []
       }
+      external_bot_bridge: {
+        Row: {
+          enabled: boolean
+          id: string
+          send_token_sha256: string | null
+          signing_secret: string | null
+          updated_at: string
+          webhook_url: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          enabled?: boolean
+          id: string
+          send_token_sha256?: string | null
+          signing_secret?: string | null
+          updated_at?: string
+          webhook_url?: string | null
+        }
+        Update: {
+          enabled?: boolean
+          id?: string
+          send_token_sha256?: string | null
+          signing_secret?: string | null
+          updated_at?: string
+          webhook_url?: string | null
+        }
+        Relationships: []
+      }
       funnel_leads: {
         Row: {
           answers: Json | null

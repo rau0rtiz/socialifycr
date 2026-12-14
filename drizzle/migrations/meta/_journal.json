@@ -148,6 +148,13 @@
       "when": 1796845081536,
       "tag": "0020_preserve_capi_economic_qualification",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797262808693,
+      "tag": "0021_external_bot_bridge",
+      "breakpoints": true
     }
   ]
 }

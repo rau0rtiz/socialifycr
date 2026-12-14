@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { postSigned } from '../_shared/bridge-sign.ts';
 import { cancelPendingFollowups } from '../_shared/followups.ts';
 
 const corsHeaders = {
@@ -19,6 +20,7 @@ Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
   const admin = createClient(supabaseUrl, serviceKey);
+  const receivedAt = new Date().toISOString();
 
   try {
     // ─── GET: verificación de webhook por parte de Meta ───────────────
@@ -397,6 +399,16 @@ Deno.serve(async (req) => {
           );
           if (msgErr) console.error('message insert error', msgErr);
 
+          // 3b. Puente con setter externo (no bloqueante)
+          {
+            const p = forwardToBridge(admin, {
+              conversationId: conversation.id, senderId, receivingAccountId, identityId: identityId!, contactId: contactId!,
+              bodyText, attachments, mid: mid ?? null, occurredAt, receivedAt,
+            }).catch((e) => console.error('bridge-forward error', e));
+            const er = (globalThis as any).EdgeRuntime;
+            if (er?.waitUntil) er.waitUntil(p);
+          }
+
           // 4. La conexión demostró que funciona
           await admin
             .from('channel_connections')
@@ -429,3 +441,33 @@ Deno.serve(async (req) => {
     return json({ received: true, error: String(err) });
   }
 });
+
+async function forwardToBridge(admin: any, d: {
+  conversationId: string; senderId: string; receivingAccountId: string; identityId: string; contactId: string;
+  bodyText: string; attachments: unknown[]; mid: string | null; occurredAt: string; receivedAt: string;
+}): Promise<void> {
+  try {
+    const { data: bridge } = await admin.from('external_bot_bridge').select('enabled, webhook_url, signing_secret').eq('id', 'vale').maybeSingle();
+    if (!bridge?.enabled || !bridge.webhook_url || !bridge.signing_secret) return;
+    const { data: conn } = await admin.from('channel_connections').select('external_account_id').eq('channel', 'instagram').limit(1).maybeSingle();
+    if (!conn?.external_account_id || String(conn.external_account_id) !== d.receivingAccountId) return;
+    const [{ data: ident }, { data: contact }, { data: hist }] = await Promise.all([
+      admin.from('msg_contact_identities').select('username').eq('id', d.identityId).maybeSingle(),
+      admin.from('msg_contacts').select('display_name').eq('id', d.contactId).maybeSingle(),
+      admin.from('msg_messages').select('direction, author, body, occurred_at').eq('conversation_id', d.conversationId)
+        .eq('is_draft', false).order('occurred_at', { ascending: false }).limit(10),
+    ]);
+    const history = (hist ?? []).reverse().map((m: any) => ({
+      role: m.direction === 'inbound' ? 'in' : 'out', author: m.author, text: m.body, timestamp: m.occurred_at,
+    }));
+    const r = await postSigned(bridge.webhook_url, bridge.signing_secret, {
+      event: 'ig_dm_inbound', test: false, conversation_id: d.conversationId, igsid: d.senderId,
+      receiving_account_id: d.receivingAccountId, username: ident?.username ?? null, name: contact?.display_name ?? null,
+      text: d.bodyText, attachments: d.attachments, message_id: d.mid, timestamp: d.occurredAt,
+      received_at: d.receivedAt, history,
+    }, true);
+    console.log('bridge-forward', r.status, r.ms);
+  } catch (e) {
+    console.error('bridge-forward error', e);
+  }
+}
