@@ -915,7 +915,7 @@ html.agency-theme .agency-neon,
 .ari-assistant .ari-copy { background: hsl(var(--ari-dark) / .28); border: 1px solid var(--ari-border); color: hsl(var(--ari-ink)); overflow-wrap: anywhere; }
 .ari-assistant .ari-copy-btn { background: hsl(var(--ari-light)); color: hsl(var(--ari-dark)); }
 .ari-composer { background: var(--ari-glass); border: 1px solid var(--ari-border); box-shadow: var(--ari-glint); }
-.ari-composer input::placeholder { color: hsl(var(--ari-light) / .55); }
+.ari-composer input::placeholder, .ari-composer textarea::placeholder { color: hsl(var(--ari-light) / .55); }
 .ari-assistant .ari-send { background: hsl(var(--ari-accent)); color: hsl(var(--ari-light)); }
 .ari-assistant .ari-launcher { background: linear-gradient(145deg, hsl(var(--ari-paper) / .85), hsl(var(--ari-paper) / .4)); border: 1px solid hsl(var(--ari-light) / .7); box-shadow: var(--ari-glint), inset 0 -3px 12px hsl(var(--ari-accent) / .16), 0 8px 28px hsl(var(--ari-dark) / .2), 0 0 16px hsl(var(--ari-accent) / .12); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%); transition: transform .25s, box-shadow .25s; bottom: max(1.25rem, env(safe-area-inset-bottom)); }
 .ari-assistant .ari-launcher:hover { transform: translateY(-3px); }

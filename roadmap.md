@@ -1,4 +1,5 @@
 # Tasks
+- [x] Ari: texto multilínea hasta 100.000 caracteres sin recorte, lectura local TXT/DOCX hasta 10 MB; 11 pruebas correctas, escritorio/móvil y recepción real de guion largo verificados.
 - [x] Karen CAPI: calificar por capacidad económica del formulario; excluir «no puede pagar» y respuestas faltantes, enviar solo Schedule para agendas calificadas y verificar la regla.
 - [x] Simplificar pruebas CAPI: evento/valor editables y envío aislado, confirmación y chequeo de agenda; Purchase USD 123 aceptado por Meta y leído en actividad, configuración original conservada; 9 pruebas automáticas correctas. Agenda real pendiente de creación en Calendly por el usuario.
 - [x] Fumero Skin Center: títulos breves y texto original completo en notas técnicas; verificado en las dos piezas reales.

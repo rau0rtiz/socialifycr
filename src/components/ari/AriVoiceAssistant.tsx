@@ -4,11 +4,12 @@ import { Button } from '@/components/ui/button';
 import ReactMarkdown from 'react-markdown';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Mic, Square, X, Send, Loader2, Copy } from 'lucide-react';
+import { Mic, Square, X, Send, Loader2, Copy, Paperclip } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { readAriEvents } from '@/lib/ari-stream';
 import { useAuth } from '@/contexts/AuthContext';
+import { readAriDocument, MAX_ARI_TEXT, validateAriText } from '@/lib/ari-document';
 
 type Msg = { id?: string; context?: string; pending?: boolean; role: 'user' | 'assistant'; content: string; link?: string | null; copy?: string | null };
 const FN_URL = `https://${import.meta.env.VITE_SUPABASE_PROJECT_ID}.supabase.co/functions/v1/ari-voice`;
@@ -25,6 +26,9 @@ export function AriVoiceAssistant() {
   const [phase, setPhase] = useState('Pensando…');
   const sendingRef = useRef(false);
   const [text, setText] = useState('');
+  const [readingFile, setReadingFile] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const rec = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
@@ -58,6 +62,13 @@ export function AriVoiceAssistant() {
     const scroller = scrollRef.current;
     scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' });
   }, [msgs, busy]);
+
+  useEffect(() => {
+    const area = textRef.current;
+    if (!area) return;
+    area.style.height = 'auto';
+    area.style.height = `${Math.min(area.scrollHeight, 200)}px`;
+  }, [text, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -96,6 +107,8 @@ export function AriVoiceAssistant() {
 
   const send = async (payload: { audio?: Blob; text?: string }) => {
     if(sendingRef.current) return;
+    const error = validateAriText(payload.text ?? '');
+    if (error) { toast.error(error); return; }
     sendingRef.current=true;
     setBusy(true);
     setPhase(payload.audio ? 'Transcribiendo…' : 'Revisando el pedido…');
@@ -225,17 +238,35 @@ export function AriVoiceAssistant() {
             <div className="mx-auto max-w-2xl flex flex-col items-center gap-3">
               <Button variant="ghost"
                 aria-label={recording ? 'Detener grabación' : 'Hablar con Ari'}
-                disabled={busy}
+                disabled={busy || readingFile}
                 onClick={toggleRec}
                 className={`ari-orb ari-orb-big h-16 w-16 shrink-0 rounded-full p-0 [&_svg]:size-6 ${recording ? 'ari-orb-live' : ''}`}
               >
                 {busy ? <Loader2 className="h-7 w-7 animate-spin" /> : recording ? <Square className="h-6 w-6" /> : <Mic className="h-7 w-7" />}
               </Button>
               <div className="text-xs ari-muted">{status}</div>
-              <form className="ari-composer w-full flex gap-2 rounded-full p-1.5" onSubmit={e => { e.preventDefault(); if (text.trim() && !busy && !recording) { send({ text: text.trim() }); setText(''); } }}>
-                <input value={text} onChange={e => setText(e.target.value)} placeholder="Escribile a Ari…" aria-label="Mensaje para Ari" className="min-w-0 flex-1 bg-transparent px-4 text-[15px] outline-none" />
-                <Button variant="ghost" type="submit" aria-label="Enviar" disabled={busy || recording || !text.trim()} className="ari-send h-10 w-10 shrink-0 p-0 rounded-full flex items-center justify-center disabled:opacity-40"><Send className="h-4 w-4" /></Button>
+              <form className="ari-composer w-full flex items-end gap-2 rounded-2xl p-1.5" onSubmit={e => { e.preventDefault(); if (text.trim() && !busy && !recording && !readingFile) { const error = validateAriText(text.trim()); if (error) { toast.error(error); return; } send({ text: text.trim() }); setText(''); } }}>
+                <input ref={fileRef} type="file" accept=".txt,.docx" aria-label="Archivo para Ari" className="hidden" onChange={async e => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setReadingFile(true);
+                  try {
+                    const documentText = await readAriDocument(file);
+                    const combined = `${text}${text ? '\n\n' : ''}Documento: ${file.name}\n${documentText}`;
+                    const error = validateAriText(combined);
+                    if (error) throw new Error(error);
+                    setText(combined);
+                    toast.success('Documento listo. Revisá el texto y tocá Enviar.');
+                    textRef.current?.focus();
+                  } catch (error) { toast.error(error instanceof Error ? error.message : 'No pude leer el documento.'); }
+                  finally { setReadingFile(false); }
+                }} />
+                <Button variant="ghost" type="button" aria-label="Adjuntar TXT o DOCX" title="Adjuntar TXT o DOCX" disabled={busy || recording || readingFile} onClick={() => fileRef.current?.click()} className="ari-glass-btn h-10 w-10 shrink-0 rounded-full p-0">{readingFile ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}</Button>
+                <textarea ref={textRef} rows={3} value={text} disabled={readingFile} onChange={e => setText(e.target.value)} placeholder="Escribile a Ari o adjuntá un guion…" aria-label="Mensaje para Ari" className="min-w-0 max-h-[200px] min-h-[72px] flex-1 resize-none overflow-y-auto bg-transparent px-2 py-2 text-[15px] leading-6 outline-none" onKeyDown={e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+                <Button variant="ghost" type="submit" aria-label="Enviar" disabled={busy || recording || readingFile || !text.trim() || text.trim().length > MAX_ARI_TEXT} className="ari-send h-10 w-10 shrink-0 p-0 rounded-full flex items-center justify-center disabled:opacity-40"><Send className="h-4 w-4" /></Button>
               </form>
+              <div className="ari-muted w-full text-xs flex flex-wrap justify-between gap-1" aria-live="polite"><span>{readingFile ? 'Leyendo documento…' : 'TXT o DOCX · hasta 10 MB · Enter: nueva línea'}</span><span>{text.length.toLocaleString('es-CR')} / 100.000 caracteres</span></div>
             </div>
           </div>
         </Dialog.Content>

@@ -4,6 +4,7 @@ import { generateChatCompletion, GatewayError, type GeminiChatMessage, type Gemi
 import type {} from './generated/models.d.ts';
 import { z } from 'npm:zod@3';
 import { piecePatch, moveText, positionBetween } from './production-rules.ts';
+import { validateAriText } from './input-rules.ts';
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64';
 
 // Ari voice assistant: speech -> text (ElevenLabs) -> cheap tool-calling model -> actions via caller RLS -> speech.
@@ -65,7 +66,9 @@ Deno.serve(async (req) => {
     let history: { role: string; content: string }[] = [];
     try { history = JSON.parse(String(form.get('history') ?? '[]')).filter((m: any) => ['user', 'assistant'].includes(m?.role) && typeof m.content === 'string').map((m: any) => ({ role: m.role, content: m.content })); } catch { /* ignore */ }
 
-    let text = String(form.get('text') ?? '').trim().slice(0, 2000);
+    let text = String(form.get('text') ?? '').replace(/\r\n/g, '\n').trim();
+    const textError = validateAriText(text);
+    if (textError) return json({ error: textError }, 413);
     const audio = form.get('audio');
     if (!text && audio instanceof File && audio.size > 0) {
       if (audio.size > MAX_AUDIO) return json({ error: 'Audio muy largo.' }, 413);
